@@ -100,6 +100,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import com.hambalapps.chameleon.Config
+import com.hambalapps.chameleon.theme.ChameleonMonoTypography
+import com.hambalapps.chameleon.theme.PingBadge
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import android.graphics.Bitmap
@@ -302,6 +304,84 @@ fun FlagTextRow(
             maxLines = maxLines,
             overflow = overflow
         )
+    }
+}
+
+@Composable
+private fun MultiSelectActionBar(
+    selectedCount: Int,
+    allFilteredManuals: Set<String>,
+    selectedNodes: Set<String>,
+    onExitSelection: () -> Unit,
+    onToggleSelectAll: () -> Unit,
+    onDeleteSelected: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .fillMaxWidth()
+            .height(64.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.3f), RoundedCornerShape(24.dp)),
+        color = androidx.compose.ui.graphics.lerp(
+            MaterialTheme.colorScheme.surfaceContainer,
+            MaterialTheme.colorScheme.error,
+            0.05f
+        ).copy(alpha = 0.95f),
+        tonalElevation = 6.dp,
+        shape = RoundedCornerShape(24.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onExitSelection,
+                    modifier = Modifier.pressScaleEffect()
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Exit Selection Mode",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "$selectedCount selected",
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val isAllSelected = selectedNodes.containsAll(allFilteredManuals) && allFilteredManuals.isNotEmpty()
+                TextButton(
+                    onClick = onToggleSelectAll,
+                    modifier = Modifier.pressScaleEffect()
+                ) {
+                    Text(if (isAllSelected) "Deselect All" else "Select All")
+                }
+
+                IconButton(
+                    onClick = onDeleteSelected,
+                    modifier = Modifier.pressScaleEffect()
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Delete Selected",
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1325,15 +1405,17 @@ fun MainScreen(
                             containerColor = Color.Transparent
                         ),
                         actions = {
-                            IconButton(
-                                onClick = { isDashboardEditMode = !isDashboardEditMode },
-                                modifier = Modifier.pressScaleEffect()
-                            ) {
-                                Icon(
-                                    imageVector = if (isDashboardEditMode) Icons.Default.Check else Icons.Default.Edit,
-                                    contentDescription = if (isDashboardEditMode) "Done Customizing" else "Customize Dashboard",
-                                    tint = if (isDashboardEditMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                )
+                            if (tabs.getOrNull(pagerState.currentPage)?.first == 0) {
+                                IconButton(
+                                    onClick = { isDashboardEditMode = !isDashboardEditMode },
+                                    modifier = Modifier.pressScaleEffect()
+                                ) {
+                                    Icon(
+                                        imageVector = if (isDashboardEditMode) Icons.Default.Check else Icons.Default.Edit,
+                                        contentDescription = if (isDashboardEditMode) "Done Customizing" else "Customize Dashboard",
+                                        tint = if (isDashboardEditMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
                             }
                         }
                     )
@@ -1348,99 +1430,39 @@ fun MainScreen(
             },
             bottomBar = {
                 if (isMultiSelectMode) {
-                    Surface(
-                        modifier = Modifier
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                            .fillMaxWidth()
-                            .height(64.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.3f), RoundedCornerShape(24.dp)),
-                        color = androidx.compose.ui.graphics.lerp(
-                            MaterialTheme.colorScheme.surfaceContainer,
-                            MaterialTheme.colorScheme.error,
-                            0.05f
-                        ).copy(alpha = 0.95f),
-                        tonalElevation = 6.dp,
-                        shape = RoundedCornerShape(24.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = {
-                                        isMultiSelectMode = false
-                                        selectedNodes = emptySet()
-                                    },
-                                    modifier = Modifier.pressScaleEffect()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "Exit Selection Mode",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "${selectedNodes.size} selected",
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                            }
-                            
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                val allFilteredManuals = remember(filteredServerList, manualServerSet) {
-                                    filteredServerList.filter { item ->
-                                        manualServerSet.contains(item.link.trim())
-                                    }.map { it.link }.toSet()
-                                }
-                                val isAllSelected = selectedNodes.containsAll(allFilteredManuals) && allFilteredManuals.isNotEmpty()
-                                TextButton(
-                                    onClick = {
-                                        if (isAllSelected) {
-                                            val nextSelection = selectedNodes - allFilteredManuals
-                                            selectedNodes = nextSelection
-                                            if (nextSelection.isEmpty()) {
-                                                isMultiSelectMode = false
-                                            }
-                                        } else {
-                                            selectedNodes = selectedNodes + allFilteredManuals
-                                        }
-                                    },
-                                    modifier = Modifier.pressScaleEffect()
-                                ) {
-                                    Text(if (isAllSelected) "Deselect All" else "Select All")
-                                }
-
-                                IconButton(
-                                    onClick = {
-                                        val currentManualList = manualServersStr.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
-                                        val newManualList = currentManualList.filter { !selectedNodes.contains(it) }
-                                        scope.launch {
-                                            settingsManager.setManualServers(newManualList.joinToString("\n"))
-                                        }
-                                        isMultiSelectMode = false
-                                        selectedNodes = emptySet()
-                                    },
-                                    modifier = Modifier.pressScaleEffect()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = "Delete Selected",
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                }
-                            }
-                        }
+                    val allFilteredManuals = remember(filteredServerList, manualServerSet) {
+                        filteredServerList.filter { item ->
+                            manualServerSet.contains(item.link.trim())
+                        }.map { it.link }.toSet()
                     }
+                    val isAllSelected = selectedNodes.containsAll(allFilteredManuals) && allFilteredManuals.isNotEmpty()
+                    MultiSelectActionBar(
+                        selectedCount = selectedNodes.size,
+                        allFilteredManuals = allFilteredManuals,
+                        selectedNodes = selectedNodes,
+                        onExitSelection = {
+                            isMultiSelectMode = false
+                            selectedNodes = emptySet()
+                        },
+                        onToggleSelectAll = {
+                            if (isAllSelected) {
+                                val nextSelection = selectedNodes - allFilteredManuals
+                                selectedNodes = nextSelection
+                                if (nextSelection.isEmpty()) isMultiSelectMode = false
+                            } else {
+                                selectedNodes = selectedNodes + allFilteredManuals
+                            }
+                        },
+                        onDeleteSelected = {
+                            val currentManualList = manualServersStr.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+                            val newManualList = currentManualList.filter { !selectedNodes.contains(it) }
+                            scope.launch {
+                                settingsManager.setManualServers(newManualList.joinToString("\n"))
+                            }
+                            isMultiSelectMode = false
+                            selectedNodes = emptySet()
+                        }
+                    )
                 }
             }
         ) { innerPadding ->
@@ -3955,6 +3977,7 @@ fun MainScreen(
                                                             Text("Port for HTTP/Socks5 (1024-65535)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                         }
                                                     }
+                                                    Spacer(modifier = Modifier.width(12.dp))
                                                     var portText by remember(settings.shareVpnPort) { mutableStateOf(settings.shareVpnPort) }
                                                     OutlinedTextField(
                                                         value = portText,
@@ -3965,8 +3988,9 @@ fun MainScreen(
                                                             }
                                                         },
                                                         singleLine = true,
-                                                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                                        modifier = Modifier.width(90.dp),
+                                                        shape = ExpressiveButtonShape,
+                                                        textStyle = ChameleonMonoTypography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                                        modifier = Modifier.width(104.dp),
                                                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
                                                     )
                                                 }
@@ -7101,99 +7125,39 @@ fun MainScreen(
             },
             bottomBar = {
                 if (isMultiSelectMode) {
-                    Surface(
-                        modifier = Modifier
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                            .fillMaxWidth()
-                            .height(64.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.3f), RoundedCornerShape(24.dp)),
-                        color = androidx.compose.ui.graphics.lerp(
-                            MaterialTheme.colorScheme.surfaceContainer,
-                            MaterialTheme.colorScheme.error,
-                            0.05f
-                        ).copy(alpha = 0.95f),
-                        tonalElevation = 6.dp,
-                        shape = RoundedCornerShape(24.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = {
-                                        isMultiSelectMode = false
-                                        selectedNodes = emptySet()
-                                    },
-                                    modifier = Modifier.pressScaleEffect()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "Exit Selection Mode",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "${selectedNodes.size} selected",
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                            }
-                            
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                val allFilteredManuals = remember(filteredServerList, manualServerSet) {
-                                    filteredServerList.filter { item ->
-                                        manualServerSet.contains(item.link.trim())
-                                    }.map { it.link }.toSet()
-                                }
-                                val isAllSelected = selectedNodes.containsAll(allFilteredManuals) && allFilteredManuals.isNotEmpty()
-                                TextButton(
-                                    onClick = {
-                                        if (isAllSelected) {
-                                            val nextSelection = selectedNodes - allFilteredManuals
-                                            selectedNodes = nextSelection
-                                            if (nextSelection.isEmpty()) {
-                                                isMultiSelectMode = false
-                                            }
-                                        } else {
-                                            selectedNodes = selectedNodes + allFilteredManuals
-                                        }
-                                    },
-                                    modifier = Modifier.pressScaleEffect()
-                                ) {
-                                    Text(if (isAllSelected) "Deselect All" else "Select All")
-                                }
-
-                                IconButton(
-                                    onClick = {
-                                        val currentManualList = manualServersStr.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
-                                        val newManualList = currentManualList.filter { !selectedNodes.contains(it) }
-                                        scope.launch {
-                                            settingsManager.setManualServers(newManualList.joinToString("\n"))
-                                        }
-                                        isMultiSelectMode = false
-                                        selectedNodes = emptySet()
-                                    },
-                                    modifier = Modifier.pressScaleEffect()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = "Delete Selected",
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                }
-                            }
-                        }
+                    val allFilteredManuals = remember(filteredServerList, manualServerSet) {
+                        filteredServerList.filter { item ->
+                            manualServerSet.contains(item.link.trim())
+                        }.map { it.link }.toSet()
                     }
+                    val isAllSelected = selectedNodes.containsAll(allFilteredManuals) && allFilteredManuals.isNotEmpty()
+                    MultiSelectActionBar(
+                        selectedCount = selectedNodes.size,
+                        allFilteredManuals = allFilteredManuals,
+                        selectedNodes = selectedNodes,
+                        onExitSelection = {
+                            isMultiSelectMode = false
+                            selectedNodes = emptySet()
+                        },
+                        onToggleSelectAll = {
+                            if (isAllSelected) {
+                                val nextSelection = selectedNodes - allFilteredManuals
+                                selectedNodes = nextSelection
+                                if (nextSelection.isEmpty()) isMultiSelectMode = false
+                            } else {
+                                selectedNodes = selectedNodes + allFilteredManuals
+                            }
+                        },
+                        onDeleteSelected = {
+                            val currentManualList = manualServersStr.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+                            val newManualList = currentManualList.filter { !selectedNodes.contains(it) }
+                            scope.launch {
+                                settingsManager.setManualServers(newManualList.joinToString("\n"))
+                            }
+                            isMultiSelectMode = false
+                            selectedNodes = emptySet()
+                        }
+                    )
                 }
             },
             containerColor = MaterialTheme.colorScheme.background
@@ -7394,34 +7358,10 @@ fun MainScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    val ping = pingsMap[serverLink]
-                                    val isTimeout = ping != null && ping < 0
-                                    if (ping != null) {
-                                        val pingColor = if (isTimeout) Color.Red else if (ping < 150) Color.Green else Color.Yellow
-                                        Box(
-                                            modifier = Modifier
-                                                .background(pingColor.copy(alpha = 0.15f), shape = RoundedCornerShape(8.dp))
-                                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                                        ) {
-                                            val diagStatus = diagnosticMap[serverLink]
-                                            val statusText = if (isTimeout) {
-                                                when (diagStatus) {
-                                                    com.hambalapps.chameleon.vpn.CensorshipDiagnosticResult.DNS_POISONED -> "DNS Block"
-                                                    com.hambalapps.chameleon.vpn.CensorshipDiagnosticResult.DPI_SNI_BLOCKED -> "SNI Block"
-                                                    com.hambalapps.chameleon.vpn.CensorshipDiagnosticResult.IP_BLACKBOXED -> "IP Block"
-                                                    com.hambalapps.chameleon.vpn.CensorshipDiagnosticResult.SERVER_DOWN -> "Offline"
-                                                    com.hambalapps.chameleon.vpn.CensorshipDiagnosticResult.LOCAL_OFFLINE -> "No Net"
-                                                    else -> "IP Block"
-                                                }
-                                            } else "${ping}ms"
-                                            Text(
-                                                text = statusText,
-                                                color = pingColor,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
+                                    PingBadge(
+                                        pingMs = pingsMap[serverLink],
+                                        diagnosticStatus = diagnosticMap[serverLink]
+                                    )
 
                                     if (isManualNode && !isMultiSelectMode) {
                                         IconButton(

@@ -8,6 +8,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
@@ -761,10 +762,13 @@ fun ChameleonTheme(
         context.sendBroadcast(widgetIntent)
     }
 
-    MaterialExpressiveTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        motionScheme = remember { MotionScheme.expressive() },
-        content = content
-    )
+    val statusColors = if (isDark) DarkChameleonStatusColors else LightChameleonStatusColors
+    CompositionLocalProvider(LocalChameleonStatusColors provides statusColors) {
+        MaterialExpressiveTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            motionScheme = remember { MotionScheme.expressive() },
+            content = content
+        )
+    }
 }

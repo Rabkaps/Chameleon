@@ -142,6 +142,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hambalapps.chameleon.R
 import com.hambalapps.chameleon.Config
+import com.hambalapps.chameleon.theme.ChameleonMonoTypography
+import com.hambalapps.chameleon.ui.main.bento.BentoGridItemSpec
+import com.hambalapps.chameleon.ui.main.bento.BentoGridLayout
+import com.hambalapps.chameleon.ui.main.bento.BentoGridSize
+import com.hambalapps.chameleon.ui.main.bento.EditableBentoCardWrapper
+import com.hambalapps.chameleon.ui.main.bento.getBentoCardTitle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.AlertDialog
 
@@ -186,109 +192,7 @@ internal fun stopVpnService(context: Context) {
     context.startService(intent)
 }
 
-fun getCardTitle(cardId: String): String = when (cardId) {
-    "connect_button" -> "Main Connection Button"
-    "selected_server" -> "Active Server Node"
-    "traffic" -> "Down / Up Live Traffic"
-    "current_ip" -> "IP Address & Location"
-    "cdn_fronting" -> "CDN Fronting & Clean IP"
-    "live_logs" -> "Live Engine Logs Stream"
-    "mode_selector" -> "VPN Routing Mode"
-    "warp_status" -> "WARP Detour Bypass"
-    "telegram_proxy" -> "Telegram MTProxy Server"
-    "auto_connect" -> "Fastest Server"
-    else -> cardId
-}
-
-enum class BentoGridSize(val widthSlots: Int, val heightSlots: Int, val heightDp: Dp) {
-    SIZE_1X1(1, 1, 88.dp),
-    SIZE_2X1(2, 1, 88.dp),
-    SIZE_1X2(1, 2, 188.dp),
-    SIZE_2X2(2, 2, 200.dp),
-    SIZE_2X3(2, 3, 288.dp);
-
-    companion object {
-        fun parse(str: String): BentoGridSize = when (str) {
-            "1x1" -> SIZE_1X1
-            "2x1" -> SIZE_2X1
-            "1x2" -> SIZE_1X2
-            "2x2" -> SIZE_2X2
-            "2x3" -> SIZE_2X3
-            else -> SIZE_2X1
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun BentoSizeSelectorSheet(
-    cardId: String,
-    currentSizeStr: String,
-    onSetSize: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        shape = ExpressiveCardShape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.AspectRatio, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                    Text("Resize ${getCardTitle(cardId)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Select a Bento grid dimension for this card", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-
-            listOf(
-                "1x1" to ("1x1 Compact Tile" to "Half width, compact height (88 dp)"),
-                "2x1" to ("2x1 Wide Banner" to "Full width, compact height (88 dp)"),
-                "1x2" to ("1x2 Tall Module" to "Half width, double height (188 dp)"),
-                "2x2" to ("2x2 Large Card" to "Full width, double height (200 dp)"),
-                "2x3" to ("2x3 Feature Module" to "Full width, triple height (288 dp)")
-            ).forEach { (sizeKey, info) ->
-                val isSelected = currentSizeStr == sizeKey
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            onSetSize(sizeKey)
-                            onDismiss()
-                        },
-                    shape = ExpressiveCardShape,
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                    ),
-                    border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(info.first, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
-                            Text(info.second, style = MaterialTheme.typography.bodySmall, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (isSelected) {
-                            Icon(Icons.Default.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-        }
-    }
-}
+fun getCardTitle(cardId: String): String = getBentoCardTitle(cardId)
 
 @Composable
 fun ConnectedButtonGroup(
@@ -844,8 +748,8 @@ fun ConnectionDashboard(
                             }
                             Text(
                                 text = durationVal.value,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold),
-                                color = contentColor.copy(alpha = 0.8f)
+                                style = ChameleonMonoTypography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                color = contentColor.copy(alpha = 0.85f)
                             )
                         }
                     }
@@ -2819,19 +2723,6 @@ fun ConnectionDashboard(
         }
     }
 
-    fun getCardTitle(cardId: String): String = when (cardId) {
-        "connect_button" -> "Main Connection Button"
-        "selected_server" -> "Active Server Node"
-        "traffic" -> "Down / Up Live Traffic"
-        "current_ip" -> "IP Address & Location"
-        "cdn_fronting" -> "CDN Fronting & Clean IP"
-        "live_logs" -> "Live Engine Logs Stream"
-        "mode_selector" -> "VPN Routing Mode"
-        "warp_status" -> "WARP Detour Bypass"
-        "telegram_proxy" -> "Telegram MTProxy Server"
-        else -> cardId
-    }
-
     @Composable
     fun AutoConnectCard(cardSize: String = "1x1") {
         val isExpanded = cardSize == "2x2" || cardSize == "2x3"
@@ -2919,337 +2810,7 @@ fun ConnectionDashboard(
 
 
 
-    @Composable
-    fun DashboardCardWrapper(
-        cardId: String,
-        index: Int,
-        cardSize: String, // "1x1", "2x1", "1x2", "2x2", "2x3"
-        onMoveUp: () -> Unit,
-        onMoveDown: () -> Unit,
-        onMoveToIndex: (Int) -> Unit = {},
-        onSetSize: (String) -> Unit,
-        onRemove: () -> Unit,
-        modifier: Modifier = Modifier,
-        content: @Composable () -> Unit
-    ) {
-        val bentoSize = remember(cardSize) { BentoGridSize.parse(cardSize) }
-        val currentGridLabel = "${bentoSize.widthSlots}x${bentoSize.heightSlots}"
-        var showSizeSheet by remember { mutableStateOf(false) }
-
-        if (showSizeSheet) {
-            BentoSizeSelectorSheet(
-                cardId = cardId,
-                currentSizeStr = cardSize,
-                onSetSize = onSetSize,
-                onDismiss = { showSizeSheet = false }
-            )
-        }
-
-        if (!isEditMode) {
-            Box(modifier = modifier.height(bentoSize.heightDp)) {
-                content()
-            }
-        } else {
-            var isDragging by remember { mutableStateOf(false) }
-            var totalDragX by remember { mutableStateOf(0f) }
-            var totalDragY by remember { mutableStateOf(0f) }
-            var prospectiveSizeStr by remember(cardSize) { mutableStateOf(cardSize) }
-
-            var isReorderDragging by remember { mutableStateOf(false) }
-            var reorderDragY by remember { mutableStateOf(0f) }
-
-            val density = LocalDensity.current
-            val stepHeightPx = with(density) { 90.dp.toPx() }
-            val prospectiveShift = if (isReorderDragging) (reorderDragY / stepHeightPx).roundToInt() else 0
-            val prospectiveTargetIndex = (index + prospectiveShift).coerceIn(0, activeCardIds.size - 1)
-
-            val targetHeightDp = bentoSize.heightDp
-            val animatedHeightDp by animateDpAsState(
-                targetValue = if (isDragging) (targetHeightDp + (totalDragY / 2.5f).dp).coerceIn(88.dp, 420.dp) else targetHeightDp,
-                animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
-                label = "animatedHeightDp"
-            )
-
-            val liveScaleX by animateFloatAsState(
-                targetValue = if (isDragging) (1f + totalDragX / 400f).coerceIn(0.88f, 1.12f) else if (isReorderDragging) 1.04f else 1f,
-                animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
-                label = "liveScaleX"
-            )
-            val liveScaleY by animateFloatAsState(
-                targetValue = if (isReorderDragging) 1.04f else 1f,
-                animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
-                label = "liveScaleY"
-            )
-
-            Card(
-                modifier = modifier
-                    .height(animatedHeightDp)
-                    .offset { IntOffset(0, reorderDragY.roundToInt()) }
-                    .graphicsLayer {
-                        scaleX = liveScaleX
-                        scaleY = liveScaleY
-                        shadowElevation = if (isReorderDragging) 30f else if (isDragging) 18f else 4f
-                    }
-                    .animateContentSize(animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessLow))
-                    .border(2.dp, if (isDragging) MaterialTheme.colorScheme.tertiary else if (isReorderDragging) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary, ExpressiveCardShape),
-                shape = ExpressiveCardShape,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(if (isReorderDragging) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .pointerInput(Unit) {
-                                        detectDragGestures(
-                                            onDragStart = {
-                                                isReorderDragging = true
-                                                reorderDragY = 0f
-                                            },
-                                            onDrag = { change, dragAmount ->
-                                                change.consume()
-                                                reorderDragY += dragAmount.y
-                                            },
-                                            onDragEnd = {
-                                                isReorderDragging = false
-                                                val shift = (reorderDragY / stepHeightPx).roundToInt()
-                                                val targetIdx = (index + shift).coerceIn(0, activeCardIds.size - 1)
-                                                if (targetIdx != index) {
-                                                    onMoveToIndex(targetIdx)
-                                                }
-                                                reorderDragY = 0f
-                                            },
-                                            onDragCancel = {
-                                                isReorderDragging = false
-                                                reorderDragY = 0f
-                                            }
-                                        )
-                                    },
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.DragIndicator,
-                                    contentDescription = "Drag to reorder card",
-                                    tint = if (isReorderDragging) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = if (isReorderDragging) "Drop at #${prospectiveTargetIndex + 1}" else getCardTitle(cardId),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isReorderDragging) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Surface(
-                                    modifier = Modifier.clickable { showSizeSheet = true },
-                                    shape = ExpressivePillShape,
-                                    color = MaterialTheme.colorScheme.primary
-                                ) {
-                                    Text(
-                                        text = "$currentGridLabel ▾",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                                IconButton(onClick = onMoveUp, enabled = index > 0, modifier = Modifier.size(24.dp)) {
-                                    Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Move Up", tint = if (index > 0) MaterialTheme.colorScheme.primary else Color.Gray, modifier = Modifier.size(16.dp))
-                                }
-                                IconButton(onClick = onMoveDown, enabled = index < activeCardIds.size - 1, modifier = Modifier.size(24.dp)) {
-                                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Move Down", tint = if (index < activeCardIds.size - 1) MaterialTheme.colorScheme.primary else Color.Gray, modifier = Modifier.size(16.dp))
-                                }
-                                IconButton(onClick = onRemove, modifier = Modifier.size(24.dp)) {
-                                    Icon(Icons.Default.Close, contentDescription = "Remove Card", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                                }
-                            }
-                        }
-                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            content()
-                        }
-                    }
-
-                    // Android Launcher Corner Handles Accent
-                    Box(modifier = Modifier.align(Alignment.TopStart).offset(x = 4.dp, y = 4.dp).size(6.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-                    Box(modifier = Modifier.align(Alignment.TopEnd).offset(x = (-4).dp, y = 4.dp).size(6.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-                    Box(modifier = Modifier.align(Alignment.BottomStart).offset(x = 4.dp, y = (-4).dp).size(6.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-
-                    // Drag-to-Resize Real-time Snap Badge Overlay
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = isDragging,
-                        enter = fadeIn() + scaleIn(),
-                        exit = fadeOut() + scaleOut(),
-                        modifier = Modifier.align(Alignment.Center)
-                    ) {
-                        Surface(
-                            shape = ExpressivePillShape,
-                            color = MaterialTheme.colorScheme.primary,
-                            shadowElevation = 8.dp
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(Icons.Default.AspectRatio, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
-                                Text(
-                                    text = "Snap: $prospectiveSizeStr",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                            }
-                        }
-                    }
-
-                    // Drag-to-Resize Handle at Bottom Right
-                    Surface(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(6.dp)
-                            .size(32.dp)
-                            .pointerInput(Unit) {
-                                detectDragGestures(
-                                    onDragStart = {
-                                        isDragging = true
-                                        totalDragX = 0f
-                                        totalDragY = 0f
-                                        prospectiveSizeStr = cardSize
-                                    },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        totalDragX += dragAmount.x
-                                        totalDragY += dragAmount.y
-
-                                        val curW = bentoSize.widthSlots
-                                        val curH = bentoSize.heightSlots
-                                        val targetW = when {
-                                            totalDragX > 45f -> 2
-                                            totalDragX < -45f -> 1
-                                            else -> curW
-                                        }
-                                        val targetH = when {
-                                            totalDragY > 55f -> (curH + 1).coerceAtMost(3)
-                                            totalDragY < -55f -> (curH - 1).coerceAtLeast(1)
-                                            else -> curH
-                                        }
-                                        prospectiveSizeStr = "${targetW}x${targetH}"
-                                    },
-                                    onDragEnd = {
-                                        isDragging = false
-                                        val finalSize = prospectiveSizeStr
-                                        if (finalSize != cardSize) {
-                                            onSetSize(finalSize)
-                                        }
-                                        totalDragX = 0f
-                                        totalDragY = 0f
-                                    },
-                                    onDragCancel = {
-                                        isDragging = false
-                                        prospectiveSizeStr = cardSize
-                                        totalDragX = 0f
-                                        totalDragY = 0f
-                                    }
-                                )
-                            },
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        tonalElevation = 6.dp
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.OpenInFull,
-                                contentDescription = "Drag Handle to Resize Bento Grid Card",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    @OptIn(ExperimentalMaterial3Api::class)
-    @Composable
-    fun BentoSizeSelectorSheet(
-        cardId: String,
-        currentSizeStr: String,
-        onSetSize: (String) -> Unit,
-        onDismiss: () -> Unit
-    ) {
-        ModalBottomSheet(
-            onDismissRequest = onDismiss,
-            shape = ExpressiveCardShape,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.AspectRatio, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text("Resize ${getCardTitle(cardId)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("Select a Bento grid dimension for this card", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-
-                listOf(
-                    "1x1" to ("1x1 Compact Tile" to "Half width, small height (110 dp)"),
-                    "2x1" to ("2x1 Wide Banner" to "Full width, small height (110 dp)"),
-                    "1x2" to ("1x2 Tall Module" to "Half width, double height (232 dp)"),
-                    "2x2" to ("2x2 Large Hub" to "Full width, double height (232 dp)"),
-                    "2x3" to ("2x3 Feature Module" to "Full width, triple height (354 dp)")
-                ).forEach { (sizeKey, info) ->
-                    val isSelected = currentSizeStr == sizeKey
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                onSetSize(sizeKey)
-                                onDismiss()
-                            },
-                        shape = ExpressiveCardShape,
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                        ),
-                        border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(info.first, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
-                                Text(info.second, style = MaterialTheme.typography.bodySmall, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            if (isSelected) {
-                                Icon(Icons.Default.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-        }
-    }
+    // Bento layout & Edit Mode controls are provided by BentoGridEngine.kt
 
     Column(
         modifier = Modifier
@@ -3287,107 +2848,36 @@ fun ConnectionDashboard(
             }
         }
 
-        var i = 0
-        while (i < activeCardIds.size) {
-            val cardId1 = activeCardIds[i]
-            val defaultSize1 = when (cardId1) {
-                "connect_button" -> "2x2"
-                "live_logs" -> "2x2"
-                "current_ip" -> "1x1"
-                "traffic" -> "1x1"
-                else -> "2x1"
-            }
-            val rawSize1 = cardSizes[cardId1] ?: defaultSize1
-            val isWidthHalf1 = rawSize1.startsWith("1x") || rawSize1 == "half" || rawSize1 == "compact"
-
-            if (isWidthHalf1 && i + 1 < activeCardIds.size) {
-                val cardId2 = activeCardIds[i + 1]
-                val defaultSize2 = when (cardId2) {
-                    "connect_button" -> "2x2"
-                    "live_logs" -> "2x2"
-                    "current_ip" -> "1x1"
-                    "traffic" -> "1x1"
+        val bentoItems = remember(activeCardIds, cardSizes) {
+            activeCardIds.map { cardId ->
+                val defaultSize = when (cardId) {
+                    "connect_button", "live_logs" -> "2x2"
+                    "current_ip", "traffic" -> "1x1"
                     else -> "2x1"
                 }
-                val rawSize2 = cardSizes[cardId2] ?: defaultSize2
-                val isWidthHalf2 = rawSize2.startsWith("1x") || rawSize2 == "half" || rawSize2 == "compact"
-
-                if (isWidthHalf2) {
-                    val idx1 = i
-                    val idx2 = i + 1
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        DashboardCardWrapper(
-                            cardId = cardId1,
-                            index = idx1,
-                            cardSize = rawSize1,
-                            onMoveUp = { moveCard(idx1, -1) },
-                            onMoveDown = { moveCard(idx1, 1) },
-                            onMoveToIndex = { toIdx -> moveCardToIndex(idx1, toIdx) },
-                            onSetSize = { newSize -> scope.launch { settingsManager.setCardSize(cardId1, newSize) } },
-                            onRemove = { scope.launch { settingsManager.setDashboardCards(activeCardIds - cardId1) } },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            RenderCardById(cardId1, rawSize1)
-                        }
-                        DashboardCardWrapper(
-                            cardId = cardId2,
-                            index = idx2,
-                            cardSize = rawSize2,
-                            onMoveUp = { moveCard(idx2, -1) },
-                            onMoveDown = { moveCard(idx2, 1) },
-                            onMoveToIndex = { toIdx -> moveCardToIndex(idx2, toIdx) },
-                            onSetSize = { newSize -> scope.launch { settingsManager.setCardSize(cardId2, newSize) } },
-                            onRemove = { scope.launch { settingsManager.setDashboardCards(activeCardIds - cardId2) } },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            RenderCardById(cardId2, rawSize2)
-                        }
-                    }
-                    i += 2
-                    continue
-                }
+                val rawSize = cardSizes[cardId] ?: defaultSize
+                BentoGridItemSpec(cardId = cardId, size = BentoGridSize.parse(rawSize))
             }
+        }
 
-            val idx = i
-            if (isWidthHalf1) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    DashboardCardWrapper(
-                        cardId = cardId1,
-                        index = idx,
-                        cardSize = rawSize1,
-                        onMoveUp = { moveCard(idx, -1) },
-                        onMoveDown = { moveCard(idx, 1) },
-                        onMoveToIndex = { toIdx -> moveCardToIndex(idx, toIdx) },
-                        onSetSize = { newSize -> scope.launch { settingsManager.setCardSize(cardId1, newSize) } },
-                        onRemove = { scope.launch { settingsManager.setDashboardCards(activeCardIds - cardId1) } },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        RenderCardById(cardId1, rawSize1)
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-            } else {
-                DashboardCardWrapper(
-                    cardId = cardId1,
+        BentoGridLayout(
+            items = bentoItems,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            bentoItems.forEachIndexed { idx, spec ->
+                EditableBentoCardWrapper(
+                    cardId = spec.cardId,
                     index = idx,
-                    cardSize = rawSize1,
-                    onMoveUp = { moveCard(idx, -1) },
-                    onMoveDown = { moveCard(idx, 1) },
+                    totalCards = bentoItems.size,
+                    cardSize = spec.size.key,
+                    isEditMode = isEditMode,
                     onMoveToIndex = { toIdx -> moveCardToIndex(idx, toIdx) },
-                    onSetSize = { newSize -> scope.launch { settingsManager.setCardSize(cardId1, newSize) } },
-                    onRemove = { scope.launch { settingsManager.setDashboardCards(activeCardIds - cardId1) } },
-                    modifier = Modifier.fillMaxWidth()
+                    onSetSize = { newSize -> scope.launch { settingsManager.setCardSize(spec.cardId, newSize) } },
+                    onRemove = { scope.launch { settingsManager.setDashboardCards(activeCardIds - spec.cardId) } }
                 ) {
-                    RenderCardById(cardId1, rawSize1)
+                    RenderCardById(spec.cardId, spec.size.key)
                 }
             }
-            i += 1
         }
 
         if (Config.IS_SPECIAL && !activeCardIds.contains("love_notes")) {

@@ -22,7 +22,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
+import com.hambalapps.chameleon.theme.ChameleonMonoTypography
+import com.hambalapps.chameleon.theme.LocalChameleonStatusColors
 import androidx.compose.material3.*
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.CircularWavyProgressIndicator
@@ -174,7 +177,7 @@ fun CdnFrontingScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(imageVector = Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back))
+                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -601,10 +604,11 @@ fun CdnFrontingScreen(
                 } else {
                     items(scanResults, key = { it.ip }) { scannedIp ->
                         val isPinned = pinnedIp == scannedIp.ip
+                        val statusColors = LocalChameleonStatusColors.current
                         val latencyColor = when {
-                            scannedIp.latencyMs < 50 -> Color(0xFF4CAF50)
-                            scannedIp.latencyMs < 120 -> Color(0xFFFF9800)
-                            else -> Color(0xFFF44336)
+                            scannedIp.latencyMs < 50 -> statusColors.pingGood
+                            scannedIp.latencyMs < 120 -> statusColors.pingMedium
+                            else -> statusColors.pingBad
                         }
 
                         Card(
@@ -633,18 +637,17 @@ fun CdnFrontingScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             text = scannedIp.ip,
-                                            style = MaterialTheme.typography.titleMedium,
+                                            style = ChameleonMonoTypography.titleMedium,
                                             fontWeight = FontWeight.Bold
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Surface(
                                             shape = ExpressivePillShape,
-                                            color = latencyColor.copy(alpha = 0.15f)
+                                            color = latencyColor.copy(alpha = 0.14f)
                                         ) {
                                             Text(
                                                 text = "${scannedIp.latencyMs} ms",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
+                                                style = ChameleonMonoTypography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                                 color = latencyColor,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                             )

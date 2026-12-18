@@ -108,13 +108,13 @@ fun QrScannerScreen(
                 Text(
                     text = stringResource(R.string.cam_perm_desc),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.LightGray,
+                    color = Color.White.copy(alpha = 0.78f),
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
                 Spacer(modifier = Modifier.height(24.dp))
                 Button(
                     onClick = { launcher.launch(Manifest.permission.CAMERA) },
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     Text(stringResource(R.string.grant_perm))
                 }

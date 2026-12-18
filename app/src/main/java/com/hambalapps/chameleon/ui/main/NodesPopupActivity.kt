@@ -140,8 +140,8 @@ class NodesPopupActivity : ComponentActivity() {
                 ) {
                     Card(
                         modifier = Modifier
-                            .fillMaxWidth(0.9f)
-                            .height(500.dp)
+                            .fillMaxWidth(0.92f)
+                            .fillMaxHeight(0.78f)
                             .border(
                                 width = 1.dp,
                                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
@@ -448,200 +448,58 @@ class NodesPopupActivity : ComponentActivity() {
                                             manualServersStr.split("\n").map { it.trim() }.contains(serverLink.trim())
                                         }
 
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(ExpressiveButtonShape)
-                                                .background(
-                                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                                                    else Color.Transparent
-                                                )
-                                                .border(
-                                                    width = 1.dp,
-                                                    color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f) else Color.Transparent,
-                                                    shape = ExpressiveButtonShape
-                                                )
-                                                .combinedClickable(
-                                                    onClick = {
-                                                        if (isMultiSelectMode) {
-                                                            if (isManualNode) {
-                                                                selectedNodes = if (selectedNodes.contains(serverLink)) {
-                                                                    selectedNodes - serverLink
-                                                                } else {
-                                                                    selectedNodes + serverLink
-                                                                }
-                                                                if (selectedNodes.isEmpty()) {
-                                                                    isMultiSelectMode = false
-                                                                }
-                                                            } else {
-                                                                android.widget.Toast.makeText(context, "Only custom/manual nodes can be selected for batch deletion", android.widget.Toast.LENGTH_SHORT).show()
-                                                            }
-                                                        } else {
-                                                            scope.launch {
-                                                                settingsManager.setActiveProfile(serverLink)
-                                                                if (vpnState == "CONNECTED") {
-                                                                    val startIntent = Intent(context, VpnServiceWrapper::class.java).apply {
-                                                                        action = VpnServiceWrapper.ACTION_START
-                                                                    }
-                                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                                                        context.startForegroundService(startIntent)
-                                                                    } else {
-                                                                        context.startService(startIntent)
-                                                                    }
-                                                                }
-                                                                finish() // Close popup on selection
-                                                            }
-                                                        }
-                                                    },
-                                                    onLongClick = {
-                                                        if (isManualNode) {
-                                                            if (!isMultiSelectMode) {
-                                                                isMultiSelectMode = true
-                                                                selectedNodes = setOf(serverLink)
-                                                            }
-                                                        }
-                                                    }
-                                                )
-                                                .pressScaleEffect()
-                                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            if (isMultiSelectMode && isManualNode) {
-                                                Checkbox(
-                                                    checked = selectedNodes.contains(serverLink),
-                                                    onCheckedChange = { checked ->
-                                                        selectedNodes = if (checked) {
-                                                            selectedNodes + serverLink
-                                                        } else {
+                                        ServerNodeCard(
+                                            name = name,
+                                            type = type,
+                                            transport = transport,
+                                            isSelected = isSelected,
+                                            isMultiSelectMode = isMultiSelectMode,
+                                            isChecked = selectedNodes.contains(serverLink),
+                                            showCheckbox = isManualNode,
+                                            pingMs = pingsMap[serverLink],
+                                            diagnosticStatus = diagnosticMap[serverLink],
+                                            onCheckedChange = { checked ->
+                                                selectedNodes = if (checked) selectedNodes + serverLink else selectedNodes - serverLink
+                                                if (selectedNodes.isEmpty()) isMultiSelectMode = false
+                                            },
+                                            onClick = {
+                                                if (isMultiSelectMode) {
+                                                    if (isManualNode) {
+                                                        selectedNodes = if (selectedNodes.contains(serverLink)) {
                                                             selectedNodes - serverLink
+                                                        } else {
+                                                            selectedNodes + serverLink
                                                         }
                                                         if (selectedNodes.isEmpty()) {
                                                             isMultiSelectMode = false
                                                         }
-                                                    },
-                                                    modifier = Modifier.padding(end = 4.dp)
-                                                )
-                                            } else {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(32.dp)
-                                                        .clip(CircleShape)
-                                                        .background(
-                                                            if (isSelected) MaterialTheme.colorScheme.primary
-                                                            else MaterialTheme.colorScheme.surfaceVariant
-                                                        ),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        imageVector = if (isSelected) Icons.Default.Check else Icons.Default.Hub,
-                                                        contentDescription = null,
-                                                        tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                            }
-                                            Spacer(modifier = Modifier.width(12.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = name,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Spacer(modifier = Modifier.height(2.dp))
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                     Box(
-                                                         modifier = Modifier
-                                                             .clip(ExpressiveChipShape)
-                                                             .background(tagContainerColor)
-                                                             .padding(horizontal = 6.dp, vertical = 2.dp)
-                                                     ) {
-                                                         Text(
-                                                             text = type,
-                                                             style = MaterialTheme.typography.labelSmall,
-                                                             color = tagTextColor,
-                                                             fontWeight = FontWeight.Bold,
-                                                             maxLines = 1,
-                                                             softWrap = false
-                                                         )
-                                                     }
-
-                                                     Spacer(modifier = Modifier.width(4.dp))
-
-                                                     Box(
-                                                         modifier = Modifier
-                                                             .clip(ExpressiveChipShape)
-                                                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                                                             .padding(horizontal = 6.dp, vertical = 2.dp)
-                                                     ) {
-                                                         Text(
-                                                             text = transport,
-                                                             style = MaterialTheme.typography.labelSmall,
-                                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                             fontWeight = FontWeight.Bold,
-                                                             maxLines = 1,
-                                                             softWrap = false
-                                                         )
-                                                     }
-
-                                                     Spacer(modifier = Modifier.width(8.dp))
-
-                                                    val ping = pingsMap[serverLink]
-                                                    if (ping != null) {
-                                                        val isTimeout = ping < 0
-                                                        val pingColor = when {
-                                                            isTimeout -> Color(0xFFF44336)
-                                                            ping < 60 -> Color(0xFF4CAF50)
-                                                            ping < 120 -> Color(0xFFFFB300)
-                                                            else -> Color(0xFFF44336)
-                                                        }
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .size(6.dp)
-                                                                .clip(CircleShape)
-                                                                .background(pingColor)
-                                                        )
-                                                        Spacer(modifier = Modifier.width(4.dp))
-                                                        val diagStatus = diagnosticMap[serverLink]
-                                                        val statusText = if (isTimeout) {
-                                                            when (diagStatus) {
-                                                                com.hambalapps.chameleon.vpn.CensorshipDiagnosticResult.DNS_POISONED -> "DNS Block"
-                                                                com.hambalapps.chameleon.vpn.CensorshipDiagnosticResult.DPI_SNI_BLOCKED -> "SNI Block"
-                                                                com.hambalapps.chameleon.vpn.CensorshipDiagnosticResult.IP_BLACKBOXED -> "IP Block"
-                                                                com.hambalapps.chameleon.vpn.CensorshipDiagnosticResult.SERVER_DOWN -> "Offline"
-                                                                com.hambalapps.chameleon.vpn.CensorshipDiagnosticResult.LOCAL_OFFLINE -> "No Net"
-                                                                else -> "IP Block"
-                                                            }
-                                                        } else "${ping} ms"
-                                                        Text(
-                                                            text = statusText,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = pingColor,
-                                                            fontWeight = FontWeight.Bold,
-                                                            maxLines = 1,
-                                                            softWrap = false
-                                                        )
                                                     } else {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .size(6.dp)
-                                                                .clip(CircleShape)
-                                                                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-                                                        )
-                                                        Spacer(modifier = Modifier.width(4.dp))
-                                                        Text(
-                                                            text = stringResource(R.string.untested),
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            maxLines = 1,
-                                                            softWrap = false
-                                                        )
+                                                        android.widget.Toast.makeText(context, "Only custom/manual nodes can be selected for batch deletion", android.widget.Toast.LENGTH_SHORT).show()
+                                                    }
+                                                } else {
+                                                    scope.launch {
+                                                        settingsManager.setActiveProfile(serverLink)
+                                                        if (vpnState == "CONNECTED") {
+                                                            val startIntent = Intent(context, VpnServiceWrapper::class.java).apply {
+                                                                action = VpnServiceWrapper.ACTION_START
+                                                            }
+                                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                                                context.startForegroundService(startIntent)
+                                                            } else {
+                                                                context.startService(startIntent)
+                                                            }
+                                                        }
+                                                        finish()
                                                     }
                                                 }
+                                            },
+                                            onLongClick = {
+                                                if (isManualNode && !isMultiSelectMode) {
+                                                    isMultiSelectMode = true
+                                                    selectedNodes = setOf(serverLink)
+                                                }
                                             }
-                                        }
+                                        )
                                     }
                                 }
                             }

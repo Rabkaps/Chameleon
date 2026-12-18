@@ -218,3 +218,45 @@ val Typography = Typography(
         letterSpacing = 0.4.sp
     )
 )
+
+/**
+ * Tabular monospace text styles (`tnum`) for live bandwidth counters,
+ * session timers, latency pills, IP addresses, ports, and engine logs.
+ */
+object ChameleonMonoTypography {
+    val labelSmall = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+        fontFeatureSettings = "tnum"
+    )
+    val labelMedium = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        fontFeatureSettings = "tnum"
+    )
+    val bodySmall = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+        fontFeatureSettings = "tnum"
+    )
+    val bodyMedium = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        fontFeatureSettings = "tnum"
+    )
+    val titleMedium = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Bold,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        fontFeatureSettings = "tnum"
+    )
+}

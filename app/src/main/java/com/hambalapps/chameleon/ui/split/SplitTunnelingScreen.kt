@@ -15,7 +15,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
+import com.hambalapps.chameleon.theme.M3ExpressiveShape
+import com.hambalapps.chameleon.ui.main.ConnectedButtonGroup
+import com.hambalapps.chameleon.ui.main.ExpressiveCardShape
 import androidx.compose.material3.*
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.CircularWavyProgressIndicator
@@ -124,7 +128,7 @@ fun SplitTunnelingScreen(
                 title = { Text(stringResource(R.string.split_tunneling), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(imageVector = Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back))
+                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -141,13 +145,13 @@ fun SplitTunnelingScreen(
                 .padding(horizontal = 16.dp)
         ) {
             // 1. Enable switch card
-            ElevatedCard(
+            Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 8.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.elevatedCardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                shape = ExpressiveCardShape,
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
                 )
             ) {
                 Row(
@@ -193,49 +197,29 @@ fun SplitTunnelingScreen(
                 exit = shrinkVertically() + fadeOut()
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    // 2. Mode Selector Segmented Buttons
-                    Row(
+                    // 2. Mode Selector Connected Button Group
+                    val bypassLabel = stringResource(R.string.bypass_apps)
+                    val routeLabel = stringResource(R.string.route_apps)
+                    val bypassSelected = mode == "bypass"
+                    ConnectedButtonGroup(
+                        selectedIndex = if (bypassSelected) 0 else 1,
+                        options = listOf(bypassLabel, routeLabel),
+                        onSelect = { idx ->
+                            val newMode = if (idx == 0) "bypass" else "only_route"
+                            scope.launch {
+                                settingsManager.setSplitTunnelingMode(newMode)
+                                if (vpnState == "CONNECTED") {
+                                    val serviceIntent = Intent(context, VpnServiceWrapper::class.java).apply {
+                                        action = VpnServiceWrapper.ACTION_START
+                                    }
+                                    context.startService(serviceIntent)
+                                }
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val bypassSelected = mode == "bypass"
-                        FilterChip(
-                            selected = bypassSelected,
-                            onClick = {
-                                scope.launch {
-                                    settingsManager.setSplitTunnelingMode("bypass")
-                                    if (vpnState == "CONNECTED") {
-                                        val serviceIntent = Intent(context, VpnServiceWrapper::class.java).apply {
-                                            action = VpnServiceWrapper.ACTION_START
-                                        }
-                                        context.startService(serviceIntent)
-                                    }
-                                }
-                            },
-                            label = { Text(stringResource(R.string.bypass_apps), fontSize = 12.sp) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        FilterChip(
-                            selected = !bypassSelected,
-                            onClick = {
-                                scope.launch {
-                                    settingsManager.setSplitTunnelingMode("only_route")
-                                    if (vpnState == "CONNECTED") {
-                                        val serviceIntent = Intent(context, VpnServiceWrapper::class.java).apply {
-                                            action = VpnServiceWrapper.ACTION_START
-                                        }
-                                        context.startService(serviceIntent)
-                                    }
-                                }
-                            },
-                            label = { Text(stringResource(R.string.route_apps), fontSize = 12.sp) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
+                            .padding(vertical = 8.dp)
+                    )
 
                     // 3. Search Bar
                     OutlinedTextField(
