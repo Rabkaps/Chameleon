@@ -101,7 +101,8 @@ class ConfigInjectorTest {
         val experimental = json.getJSONObject("experimental")
         val cacheFile = experimental.getJSONObject("cache_file")
         assert(cacheFile.getBoolean("enabled") == true)
-        assert(cacheFile.getBoolean("store_warp_config") == true)
+        assert(!cacheFile.has("store_warp_config"))
+        assert(!cacheFile.has("store_masque_config"))
     }
 
     @Test
@@ -341,13 +342,13 @@ class ConfigInjectorTest {
         assert(peer.getInt("port") == 51820)
         assert(peer.getString("public_key") == "peer_public_key_base64")
 
-        val amnezia = endpoint.getJSONObject("amnezia")
-        assert(amnezia.getInt("jc") == 4)
-        assert(amnezia.getInt("jmin") == 40)
-        assert(amnezia.getInt("jmax") == 80)
-        assert(amnezia.getInt("s1") == 123)
-        assert(amnezia.getInt("s2") == 456)
-        assert(amnezia.getInt("h1") == 789)
+        assert(!endpoint.has("amnezia"))
+        assert(endpoint.getInt("jc") == 4)
+        assert(endpoint.getInt("jmin") == 40)
+        assert(endpoint.getInt("jmax") == 80)
+        assert(endpoint.getInt("s1") == 123)
+        assert(endpoint.getInt("s2") == 456)
+        assert(endpoint.getInt("h1") == 789)
     }
 
     @Test
@@ -726,17 +727,17 @@ class ConfigInjectorTest {
         
         assert(!peer.has("reserved"))
 
-        val amnezia = endpoint.getJSONObject("amnezia")
-        assert(amnezia.getInt("jc") == 4)
-        assert(amnezia.getInt("jmin") == 40)
-        assert(amnezia.getInt("jmax") == 70)
-        assert(amnezia.getInt("s1") == 15)
-        assert(amnezia.getInt("s2") == 25)
-        assert(amnezia.getLong("h1") == 12345L)
-        assert(amnezia.getLong("h2") == 67890L)
-        assert(amnezia.getLong("h3") == 13579L)
-        assert(amnezia.getLong("h4") == 24680L)
-        assert(amnezia.getLong("itime") == 9999L)
+        assert(!endpoint.has("amnezia"))
+        assert(endpoint.getInt("jc") == 4)
+        assert(endpoint.getInt("jmin") == 40)
+        assert(endpoint.getInt("jmax") == 70)
+        assert(endpoint.getInt("s1") == 15)
+        assert(endpoint.getInt("s2") == 25)
+        assert(endpoint.getLong("h1") == 12345L)
+        assert(endpoint.getLong("h2") == 67890L)
+        assert(endpoint.getLong("h3") == 13579L)
+        assert(endpoint.getLong("h4") == 24680L)
+        assert(!endpoint.has("itime"))
     }
 
     @Test

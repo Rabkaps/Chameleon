@@ -314,6 +314,12 @@ object ConfigInjector {
             // Strip any NTP block so sing-box relies on Android's synchronized system clock (time.Now())
             configJson.remove("ntp")
 
+            // Strip unsupported extended-only cache_file fields for sing-box-lx
+            configJson.optJSONObject("experimental")?.optJSONObject("cache_file")?.let { cf ->
+                cf.remove("store_warp_config")
+                cf.remove("store_masque_config")
+            }
+
             // 1. Pre-resolve proxy server domains to raw IPs to bypass DNS hijacking
             preResolveProxyServers(context, configJson, settings)
 
@@ -525,7 +531,6 @@ object ConfigInjector {
         val dns = JSONObject()
         dns.put("reverse_mapping", true)
         dns.put("strategy", settings.ipVersion)
-        dns.put("independent_cache", true)
         dns.put("cache_capacity", 4096)
         val servers = JSONArray()
 
@@ -564,6 +569,9 @@ object ConfigInjector {
             servers.put(secureServer)
             servers.put(radarServer)
             servers.put(online403Server)
+            if (settings.bypassIran) {
+                servers.put(shecanServer)
+            }
             servers.put(directServer)
             servers.put(bootstrapServer)
         } else if (settings.bypassIran) {
@@ -1084,9 +1092,9 @@ object ConfigInjector {
                 if (!out.has("connect_timeout")) out.put("connect_timeout", "5s")
                 if (!out.has("tcp_keep_alive")) out.put("tcp_keep_alive", "30s")
                 if (!out.has("tcp_keep_alive_interval")) out.put("tcp_keep_alive_interval", "10s")
-            }
-            if ((isProxyOrRelay || tag.startsWith("proxy-")) && settings.ipVersion.isNotEmpty()) {
-                out.put("domain_strategy", settings.ipVersion)
+                if (settings.ipVersion.isNotEmpty()) {
+                    out.put("domain_strategy", settings.ipVersion)
+                }
             }
             cleanOutbounds.put(out)
         }
@@ -1521,8 +1529,18 @@ object ConfigInjector {
                 put("peers", newPeers)
             }
             
-            if (out.has("amnezia")) {
-                put("amnezia", out.get("amnezia"))
+            val amneziaObj = out.optJSONObject("amnezia")
+            if (amneziaObj != null) {
+                val supportedAwgKeys = listOf(
+                    "jc", "jmin", "jmax", "s1", "s2", "s3", "s4",
+                    "h1", "h2", "h3", "h4", "i1", "i2", "i3", "i4", "i5",
+                    "id", "ip", "ib"
+                )
+                for (key in supportedAwgKeys) {
+                    if (amneziaObj.has(key)) {
+                        put(key, amneziaObj.get(key))
+                    }
+                }
             }
         }
     }
@@ -1531,9 +1549,23 @@ object ConfigInjector {
         val outbounds = config.optJSONArray("outbounds") ?: return
         val endpoints = config.optJSONArray("endpoints") ?: JSONArray().also { config.put("endpoints", it) }
         
-        // Sanitize any existing endpoints in config (e.g. remove "reserved" from peers)
+        val supportedAwgKeys = listOf(
+            "jc", "jmin", "jmax", "s1", "s2", "s3", "s4",
+            "h1", "h2", "h3", "h4", "i1", "i2", "i3", "i4", "i5",
+            "id", "ip", "ib"
+        )
+        // Sanitize any existing endpoints in config (e.g. remove "reserved" from peers, flatten "amnezia")
         for (i in 0 until endpoints.length()) {
             val ep = endpoints.optJSONObject(i) ?: continue
+            val epAmnezia = ep.optJSONObject("amnezia")
+            if (epAmnezia != null) {
+                for (key in supportedAwgKeys) {
+                    if (epAmnezia.has(key) && !ep.has(key)) {
+                        ep.put(key, epAmnezia.get(key))
+                    }
+                }
+                ep.remove("amnezia")
+            }
             val epPeers = ep.optJSONArray("peers") ?: continue
             for (j in 0 until epPeers.length()) {
                 val p = epPeers.optJSONObject(j) ?: continue
@@ -1626,8 +1658,6 @@ object ConfigInjector {
             put("experimental", JSONObject().apply {
                 put("cache_file", JSONObject().apply {
                     put("enabled", true)
-                    put("store_warp_config", true)
-                    put("store_masque_config", true)
                 })
             })
         }
@@ -2160,48 +2190,32 @@ object ConfigInjector {
                 }
             } else if (scheme == "masque") {
                 outbound.put("type", "masque")
-                outbound.put("system", false)
-                outbound.put("name", "masque0")
-
                 val useHttp2 = queryParams["use_http2"] == "1" || queryParams["use_http2"] == "true"
-                outbound.put("use_http2", useHttp2)
+                val vhttp = queryParams["vhttp"] ?: if (useHttp2) "h2" else "h3"
+                outbound.put("vhttp", vhttp)
 
-                val useIpv6 = queryParams["use_ipv6"] == "1" || queryParams["use_ipv6"] == "true"
-                outbound.put("use_ipv6", useIpv6)
-
-                val profile = JSONObject()
-                val profileId = queryParams["id"] ?: queryParams["profile_id"] ?: ""
-                val token = queryParams["token"] ?: queryParams["auth_token"] ?: ""
                 val privateKey = queryParams["private_key"] ?: queryParams["pk"] ?: userInfo
-                val detour = queryParams["detour"] ?: ""
-                profile.put("id", profileId)
-                profile.put("auth_token", token)
-                profile.put("private_key", privateKey)
-                if (detour.isNotEmpty() && detour != "direct") {
-                    profile.put("detour", detour)
-                }
-                outbound.put("profile", profile)
+                if (privateKey.isNotEmpty()) outbound.put("private_key", privateKey)
+                val publicKey = queryParams["public_key"] ?: queryParams["peer_public_key"] ?: ""
+                if (publicKey.isNotEmpty()) outbound.put("public_key", publicKey)
+                queryParams["ip"]?.takeIf { it.isNotEmpty() }?.let { outbound.put("ip", it) }
+                queryParams["ipv6"]?.takeIf { it.isNotEmpty() }?.let { outbound.put("ipv6", it) }
+                queryParams["uri"]?.takeIf { it.isNotEmpty() }?.let { outbound.put("uri", it) }
+                queryParams["mtu"]?.toIntOrNull()?.let { outbound.put("mtu", it) }
 
-                val tls = JSONObject()
                 val sni = queryParams["sni"] ?: queryParams["server_name"] ?: ""
-                if (sni.isNotEmpty()) {
-                    tls.put("server_name", sni)
-                }
                 val insecure = queryParams["insecure"] == "1" || queryParams["insecure"] == "true"
-                tls.put("insecure", insecure)
-                outbound.put("tls", tls)
-
-                val congestionController = queryParams["congestion_controller"] ?: queryParams["cc"] ?: "bbr"
-                outbound.put("congestion_controller", congestionController)
-
-                val reconnectDelay = queryParams["reconnect_delay"] ?: "5s"
-                outbound.put("reconnect_delay", reconnectDelay)
-                
-                val udpTimeout = queryParams["udp_timeout"] ?: "5m0s"
-                outbound.put("udp_timeout", udpTimeout)
-                
-                val udpKeepalive = queryParams["udp_keepalive_period"] ?: "30s"
-                outbound.put("udp_keepalive_period", udpKeepalive)
+                if (sni.isNotEmpty() || insecure) {
+                    outbound.put("tls", JSONObject().apply {
+                        put("enabled", true)
+                        if (sni.isNotEmpty()) put("server_name", sni)
+                        if (insecure) put("insecure", true)
+                    })
+                }
+                val keepalive = queryParams["keep_alive_period"] ?: queryParams["udp_keepalive_period"] ?: "30s"
+                if (keepalive.isNotEmpty()) outbound.put("keep_alive_period", keepalive)
+                if (host.isNotEmpty()) outbound.put("server", host)
+                if (port > 0) outbound.put("server_port", port)
             } else if (scheme == "wireguard" || scheme == "awg" || scheme == "amneziawg") {
                 val isAmnezia = scheme == "awg" || scheme == "amneziawg"
                 val configText = queryParams["config"]?.let { tryBase64Decode(it) } ?: ""
