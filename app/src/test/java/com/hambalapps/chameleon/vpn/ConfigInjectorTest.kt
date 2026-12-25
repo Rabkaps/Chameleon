@@ -1222,5 +1222,60 @@ class ConfigInjectorTest {
         org.junit.Assert.assertEquals("4-8", xmux.getString("max_concurrency"))
         org.junit.Assert.assertFalse(xmux.has("maxConcurrency"))
     }
+
+    @Test
+    fun testMasqueKeyGenerationAndConfig() {
+        val (privB64, pubB64) = generateSec1EcP256KeyPair()
+        val privDer = java.util.Base64.getDecoder().decode(privB64)
+        val pubDer = java.util.Base64.getDecoder().decode(pubB64)
+        org.junit.Assert.assertEquals("SEC1 EC P-256 private key DER must be 121 bytes", 121, privDer.size)
+        org.junit.Assert.assertEquals(0x30.toByte(), privDer[0])
+        org.junit.Assert.assertTrue("PKIX public key DER must be non-empty", pubDer.size >= 88)
+
+        val mockContext = Mockito.mock(Context::class.java)
+        Mockito.`when`(mockContext.cacheDir).thenReturn(File(System.getProperty("java.io.tmpdir") ?: "/tmp"))
+
+        val settings = InjectorSettings(
+            bypassIran = true,
+            secureDns = "https://8.8.8.8/dns-query",
+            tunStack = "system",
+            enableFragment = false,
+            fragmentLength = "10-20",
+            fragmentInterval = "10",
+            enableMux = false,
+            bypassLan = true,
+            vpnMode = "ai_bypass",
+            warpProtocol = "masque",
+            warpDetourMode = "proxy",
+            masquePrivateKey = privB64,
+            masquePublicKey = pubB64,
+            masqueIpv4 = "172.16.0.2",
+            masqueEndpoint = "162.159.198.2:443",
+            masqueVhttp = "auto",
+            masqueSni = "chatgpt.com"
+        )
+        val link = "vless://463e7702-e5e0-4ab4-a84c-392f4927ce77@1.2.3.4:443?security=tls&sni=example.com#M"
+        val jsonStr = ConfigInjector.injectConfig(mockContext, link, settings)
+        val json = org.json.JSONObject(jsonStr)
+
+        // Optimistic + persistent DNS caching
+        org.junit.Assert.assertTrue(json.getJSONObject("dns").getJSONObject("optimistic").getBoolean("enabled"))
+        org.junit.Assert.assertTrue(json.getJSONObject("experimental").getJSONObject("cache_file").getBoolean("store_dns"))
+
+        // MASQUE warp-endpoint outbound
+        val outbounds = json.getJSONArray("outbounds")
+        var masqueOut: org.json.JSONObject? = null
+        for (i in 0 until outbounds.length()) {
+            val o = outbounds.getJSONObject(i)
+            if (o.optString("tag") == "warp-endpoint") masqueOut = o
+        }
+        org.junit.Assert.assertNotNull(masqueOut)
+        org.junit.Assert.assertEquals("masque", masqueOut!!.getString("type"))
+        org.junit.Assert.assertEquals("auto", masqueOut.getString("vhttp"))
+        org.junit.Assert.assertEquals("chatgpt.com", masqueOut.getJSONObject("tls").getString("server_name"))
+        org.junit.Assert.assertEquals("proxy", masqueOut.getString("detour"))
+        org.junit.Assert.assertEquals(privB64, masqueOut.getString("private_key"))
+        org.junit.Assert.assertEquals(pubB64, masqueOut.getString("public_key"))
+    }
 }
 

@@ -722,6 +722,14 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
 
                 val vpnModeTunnelGamesVal = settingsManager.vpnModeTunnelGames.first()
                 val warpDetourModeVal = settingsManager.warpDetourMode.first()
+                val warpProtocolVal = settingsManager.warpProtocol.first()
+                val masquePrivateKeyVal = settingsManager.masquePrivateKey.first()
+                val masquePublicKeyVal = settingsManager.masquePublicKey.first()
+                val masqueIpv4Val = settingsManager.masqueIpv4.first()
+                val masqueIpv6Val = settingsManager.masqueIpv6.first()
+                val masqueEndpointVal = settingsManager.masqueEndpoint.first()
+                val masqueVhttpVal = settingsManager.masqueVhttp.first()
+                val masqueSniVal = settingsManager.masqueSni.first()
                 val warpPortVal = settingsManager.warpPort.first()
                 val warpPeerIpVal = settingsManager.warpPeerIp.first()
                 val shareVpnLanVal = settingsManager.settings.first().shareVpnLan
@@ -772,6 +780,14 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
                     enableDebugLogging = enableDebugLoggingVal,
                     vpnMtu = vpnMtuVal,
                     warpDetourMode = warpDetourModeVal,
+                    warpProtocol = warpProtocolVal,
+                    masquePrivateKey = masquePrivateKeyVal,
+                    masquePublicKey = masquePublicKeyVal,
+                    masqueIpv4 = masqueIpv4Val,
+                    masqueIpv6 = masqueIpv6Val,
+                    masqueEndpoint = masqueEndpointVal,
+                    masqueVhttp = masqueVhttpVal,
+                    masqueSni = masqueSniVal,
                     warpPort = warpPortVal,
                     warpPeerIp = warpPeerIpVal,
                     shareVpnLan = shareVpnLanVal,

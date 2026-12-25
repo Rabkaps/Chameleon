@@ -29,6 +29,14 @@ data class InjectorSettings(
     val warpClientId: String = "",
     val vpnModeTunnelGames: Boolean = false,
     val warpDetourMode: String = "proxy",
+    val warpProtocol: String = "wireguard",
+    val masquePrivateKey: String = "",
+    val masquePublicKey: String = "",
+    val masqueIpv4: String = "",
+    val masqueIpv6: String = "",
+    val masqueEndpoint: String = "162.159.198.2:443",
+    val masqueVhttp: String = "auto",
+    val masqueSni: String = "chatgpt.com",
     val warpPort: String = "2408",
     val warpPeerIp: String = "engage.cloudflareclient.com",
     val shareVpnLan: Boolean = false,
@@ -318,6 +326,7 @@ object ConfigInjector {
             configJson.optJSONObject("experimental")?.optJSONObject("cache_file")?.let { cf ->
                 cf.remove("store_warp_config")
                 cf.remove("store_masque_config")
+                cf.put("store_dns", true)
             }
 
             // 1. Pre-resolve proxy server domains to raw IPs to bypass DNS hijacking
@@ -532,6 +541,9 @@ object ConfigInjector {
         dns.put("reverse_mapping", true)
         dns.put("strategy", settings.ipVersion)
         dns.put("cache_capacity", 4096)
+        dns.put("optimistic", JSONObject().apply {
+            put("enabled", true)
+        })
         val servers = JSONArray()
 
         // 1. Parsed DNS servers from outbounds (e.g. OpenVPN dhcp-options / AntiZapret)
@@ -891,7 +903,11 @@ object ConfigInjector {
                 put("outbound", if (settings.vpnModeTunnelGames) "proxy" else "direct")
             }
             newRules.put(gameRouteRule)
-        } else if (settings.vpnMode == "ai_bypass" && settings.warpPrivateKey.isNotEmpty()) {
+        } else if (settings.vpnMode == "ai_bypass" && (
+                (settings.warpProtocol != "masque" && settings.warpPrivateKey.isNotEmpty()) ||
+                (settings.warpProtocol == "masque" && settings.masquePrivateKey.isNotEmpty() && settings.masquePublicKey.isNotEmpty())
+            )
+        ) {
             val aiRouteRule = JSONObject().apply {
                 put("domain_suffix", JSONArray(aiBypassDomains))
                 put("outbound", "warp-endpoint")
@@ -1110,6 +1126,48 @@ object ConfigInjector {
                 put("type", "block")
                 put("tag", "block")
             })
+        }
+
+        if (settings.vpnMode == "ai_bypass" && settings.warpProtocol == "masque" &&
+            settings.masquePrivateKey.isNotEmpty() && settings.masquePublicKey.isNotEmpty()
+        ) {
+            val rawEndpoint = settings.masqueEndpoint.ifEmpty { "162.159.198.2:443" }
+            val epHost = if (rawEndpoint.startsWith("[")) {
+                rawEndpoint.substringAfter("[").substringBefore("]")
+            } else {
+                rawEndpoint.substringBeforeLast(":")
+            }.ifEmpty { "162.159.198.2" }
+            val epPort = rawEndpoint.substringAfterLast(":").toIntOrNull() ?: 443
+            val sni = settings.masqueSni.ifEmpty { "chatgpt.com" }
+
+            val masqueOutbound = JSONObject().apply {
+                put("type", "masque")
+                put("tag", "warp-endpoint")
+                put("profile", "cloudflare")
+                put("server", epHost)
+                put("server_port", epPort)
+                put("vhttp", settings.masqueVhttp.ifEmpty { "auto" })
+                put("private_key", settings.masquePrivateKey)
+                put("public_key", settings.masquePublicKey)
+                put("ip", settings.masqueIpv4.ifEmpty { "172.16.0.2" })
+                if (settings.masqueIpv6.isNotEmpty()) {
+                    put("ipv6", settings.masqueIpv6)
+                }
+                put("mtu", 1280)
+                val detourVal = settings.warpDetourMode
+                if (detourVal.isNotEmpty() && detourVal != "direct") {
+                    put("detour", detourVal)
+                }
+                put("tls", JSONObject().apply {
+                    put("enabled", true)
+                    put("server_name", sni)
+                    if (settings.enableFragment) {
+                        put("fragment", true)
+                        put("fragment_fallback_delay", "500ms")
+                    }
+                })
+            }
+            cleanOutbounds.put(masqueOutbound)
         }
 
         val detourTargets = mutableSetOf<String>()
@@ -1371,7 +1429,7 @@ object ConfigInjector {
             }
         }
         
-        if (settings.vpnMode == "ai_bypass" && settings.warpPrivateKey.isNotEmpty()) {
+        if (settings.vpnMode == "ai_bypass" && settings.warpProtocol != "masque" && settings.warpPrivateKey.isNotEmpty()) {
             val warpEndpoint = JSONObject().apply {
                 put("type", "wireguard")
                 put("tag", "warp-endpoint")
@@ -1658,6 +1716,7 @@ object ConfigInjector {
             put("experimental", JSONObject().apply {
                 put("cache_file", JSONObject().apply {
                     put("enabled", true)
+                    put("store_dns", true)
                 })
             })
         }

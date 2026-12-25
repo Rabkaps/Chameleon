@@ -55,6 +55,14 @@ class SettingsManager(private val context: Context) {
         val VPN_MODE_TUNNEL_GAMES = booleanPreferencesKey("vpn_mode_tunnel_games")
         val DELAY_TEST_URL = stringPreferencesKey("delay_test_url")
         val WARP_DETOUR_MODE = stringPreferencesKey("warp_detour_mode")
+        val WARP_PROTOCOL = stringPreferencesKey("warp_protocol")
+        val MASQUE_PRIVATE_KEY = stringPreferencesKey("masque_private_key")
+        val MASQUE_PUBLIC_KEY = stringPreferencesKey("masque_public_key")
+        val MASQUE_IPV4 = stringPreferencesKey("masque_ipv4")
+        val MASQUE_IPV6 = stringPreferencesKey("masque_ipv6")
+        val MASQUE_ENDPOINT = stringPreferencesKey("masque_endpoint")
+        val MASQUE_VHTTP = stringPreferencesKey("masque_vhttp")
+        val MASQUE_SNI = stringPreferencesKey("masque_sni")
         val WARP_PORT = stringPreferencesKey("warp_port")
         val WARP_PEER_IP = stringPreferencesKey("warp_peer_ip")
         val SHARE_VPN_LAN = booleanPreferencesKey("share_vpn_lan")
@@ -122,6 +130,14 @@ class SettingsManager(private val context: Context) {
             vpnModeTunnelGames = false,
             delayTestUrl = "https://cp.cloudflare.com/generate_204",
             warpDetourMode = "proxy",
+            warpProtocol = "wireguard",
+            masquePrivateKey = "",
+            masquePublicKey = "",
+            masqueIpv4 = "",
+            masqueIpv6 = "",
+            masqueEndpoint = "162.159.198.2:443",
+            masqueVhttp = "auto",
+            masqueSni = "chatgpt.com",
             warpPort = "2408",
             warpPeerIp = "engage.cloudflareclient.com",
             shareVpnLan = false,
@@ -199,6 +215,14 @@ class SettingsManager(private val context: Context) {
             vpnModeTunnelGames = prefs[VPN_MODE_TUNNEL_GAMES] ?: false,
             delayTestUrl = prefs[DELAY_TEST_URL] ?: "https://cp.cloudflare.com/generate_204",
             warpDetourMode = prefs[WARP_DETOUR_MODE] ?: "proxy",
+            warpProtocol = prefs[WARP_PROTOCOL] ?: "wireguard",
+            masquePrivateKey = prefs[MASQUE_PRIVATE_KEY] ?: "",
+            masquePublicKey = prefs[MASQUE_PUBLIC_KEY] ?: "",
+            masqueIpv4 = prefs[MASQUE_IPV4] ?: "",
+            masqueIpv6 = prefs[MASQUE_IPV6] ?: "",
+            masqueEndpoint = prefs[MASQUE_ENDPOINT] ?: "162.159.198.2:443",
+            masqueVhttp = prefs[MASQUE_VHTTP] ?: "auto",
+            masqueSni = prefs[MASQUE_SNI] ?: "chatgpt.com",
             warpPort = prefs[WARP_PORT] ?: "2408",
             warpPeerIp = prefs[WARP_PEER_IP] ?: "engage.cloudflareclient.com",
             shareVpnLan = prefs[SHARE_VPN_LAN] ?: false,
@@ -374,7 +398,34 @@ class SettingsManager(private val context: Context) {
     }
     suspend fun setVpnModeTunnelGames(value: Boolean) { context.dataStore.edit { it[VPN_MODE_TUNNEL_GAMES] = value } }
     suspend fun setDelayTestUrl(value: String) { context.dataStore.edit { it[DELAY_TEST_URL] = value } }
+    val warpProtocol: Flow<String> = context.dataStore.data.map { it[WARP_PROTOCOL] ?: "wireguard" }.distinctUntilChanged()
+    val masquePrivateKey: Flow<String> = context.dataStore.data.map { it[MASQUE_PRIVATE_KEY] ?: "" }.distinctUntilChanged()
+    val masquePublicKey: Flow<String> = context.dataStore.data.map { it[MASQUE_PUBLIC_KEY] ?: "" }.distinctUntilChanged()
+    val masqueIpv4: Flow<String> = context.dataStore.data.map { it[MASQUE_IPV4] ?: "" }.distinctUntilChanged()
+    val masqueIpv6: Flow<String> = context.dataStore.data.map { it[MASQUE_IPV6] ?: "" }.distinctUntilChanged()
+    val masqueEndpoint: Flow<String> = context.dataStore.data.map { it[MASQUE_ENDPOINT] ?: "162.159.198.2:443" }.distinctUntilChanged()
+    val masqueVhttp: Flow<String> = context.dataStore.data.map { it[MASQUE_VHTTP] ?: "auto" }.distinctUntilChanged()
+    val masqueSni: Flow<String> = context.dataStore.data.map { it[MASQUE_SNI] ?: "chatgpt.com" }.distinctUntilChanged()
+
     suspend fun setWarpDetourMode(value: String) { context.dataStore.edit { it[WARP_DETOUR_MODE] = value } }
+    suspend fun setWarpProtocol(value: String) { context.dataStore.edit { it[WARP_PROTOCOL] = value } }
+    suspend fun setMasqueCredentials(
+        privateKey: String,
+        publicKey: String,
+        ipv4: String,
+        ipv6: String,
+        endpoint: String
+    ) {
+        context.dataStore.edit {
+            it[MASQUE_PRIVATE_KEY] = privateKey
+            it[MASQUE_PUBLIC_KEY] = publicKey
+            it[MASQUE_IPV4] = ipv4
+            it[MASQUE_IPV6] = ipv6
+            it[MASQUE_ENDPOINT] = endpoint
+        }
+    }
+    suspend fun setMasqueVhttp(value: String) { context.dataStore.edit { it[MASQUE_VHTTP] = value } }
+    suspend fun setMasqueSni(value: String) { context.dataStore.edit { it[MASQUE_SNI] = value } }
     suspend fun setWarpPort(value: String) { context.dataStore.edit { it[WARP_PORT] = value } }
     suspend fun setWarpPeerIp(value: String) { context.dataStore.edit { it[WARP_PEER_IP] = value } }
     suspend fun setShareVpnLan(value: Boolean) { context.dataStore.edit { it[SHARE_VPN_LAN] = value } }
@@ -454,6 +505,14 @@ data class UserSettings(
     val vpnModeTunnelGames: Boolean,
     val delayTestUrl: String,
     val warpDetourMode: String,
+    val warpProtocol: String = "wireguard",
+    val masquePrivateKey: String = "",
+    val masquePublicKey: String = "",
+    val masqueIpv4: String = "",
+    val masqueIpv6: String = "",
+    val masqueEndpoint: String = "162.159.198.2:443",
+    val masqueVhttp: String = "auto",
+    val masqueSni: String = "chatgpt.com",
     val warpPort: String,
     val warpPeerIp: String,
     val shareVpnLan: Boolean,

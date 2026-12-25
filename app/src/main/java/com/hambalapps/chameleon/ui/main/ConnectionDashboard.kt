@@ -157,6 +157,7 @@ import com.hambalapps.chameleon.data.SettingsManager
 import com.hambalapps.chameleon.data.Subscription
 import com.hambalapps.chameleon.vpn.VpnServiceWrapper
 import com.hambalapps.chameleon.vpn.registerWarpAccount
+import com.hambalapps.chameleon.vpn.registerMasqueAccount
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -528,6 +529,14 @@ fun ConnectionDashboard(
     // Read settings fields for WARP configuration
     val settingsState = settingsManager.settings.collectAsState(initial = null).value
     val warpDetourMode = settingsState?.warpDetourMode ?: "proxy"
+    val warpProtocol = settingsState?.warpProtocol ?: "wireguard"
+    val masquePrivateKey = settingsState?.masquePrivateKey ?: ""
+    val masquePublicKey = settingsState?.masquePublicKey ?: ""
+    val masqueIpv4 = settingsState?.masqueIpv4 ?: ""
+    val masqueIpv6 = settingsState?.masqueIpv6 ?: ""
+    val masqueEndpoint = settingsState?.masqueEndpoint ?: "162.159.198.2:443"
+    val masqueVhttp = settingsState?.masqueVhttp ?: "auto"
+    val masqueSni = settingsState?.masqueSni ?: "chatgpt.com"
     val warpPort = settingsState?.warpPort ?: "2408"
     var isRegisteringWarp by remember { mutableStateOf(false) }
 
@@ -1775,23 +1784,52 @@ fun ConnectionDashboard(
                             onCheckedChange = { checked ->
                                 scope.launch {
                                     if (checked) {
-                                        val privateKey = settingsManager.settings.first().warpPrivateKey
-                                        val clientId = settingsManager.settings.first().warpClientId
-                                        if (privateKey.isEmpty() || clientId.isEmpty()) {
-                                            isRegisteringWarp = true
-                                            val creds = registerWarpAccount()
-                                            isRegisteringWarp = false
-                                            if (creds != null) {
-                                                settingsManager.setWarpCredentials(creds.privateKey, creds.publicKey, creds.ipAddress, creds.clientId)
+                                        val s = settingsManager.settings.first()
+                                        if (s.warpProtocol == "masque") {
+                                            if (s.masquePrivateKey.isEmpty() || s.masquePublicKey.isEmpty()) {
+                                                isRegisteringWarp = true
+                                                val creds = registerMasqueAccount()
+                                                isRegisteringWarp = false
+                                                if (creds != null) {
+                                                    settingsManager.setMasqueCredentials(
+                                                        creds.privateKey,
+                                                        creds.publicKey,
+                                                        creds.ipv4,
+                                                        creds.ipv6,
+                                                        creds.endpoint
+                                                    )
+                                                    settingsManager.setVpnMode("ai_bypass")
+                                                    if (state == "CONNECTED") {
+                                                        startVpnService(context)
+                                                    }
+                                                } else {
+                                                    android.widget.Toast.makeText(context, "MASQUE registration failed", android.widget.Toast.LENGTH_SHORT).show()
+                                                }
+                                            } else {
                                                 settingsManager.setVpnMode("ai_bypass")
                                                 if (state == "CONNECTED") {
                                                     startVpnService(context)
                                                 }
                                             }
                                         } else {
-                                            settingsManager.setVpnMode("ai_bypass")
-                                            if (state == "CONNECTED") {
-                                                startVpnService(context)
+                                            val privateKey = s.warpPrivateKey
+                                            val clientId = s.warpClientId
+                                            if (privateKey.isEmpty() || clientId.isEmpty()) {
+                                                isRegisteringWarp = true
+                                                val creds = registerWarpAccount()
+                                                isRegisteringWarp = false
+                                                if (creds != null) {
+                                                    settingsManager.setWarpCredentials(creds.privateKey, creds.publicKey, creds.ipAddress, creds.clientId)
+                                                    settingsManager.setVpnMode("ai_bypass")
+                                                    if (state == "CONNECTED") {
+                                                        startVpnService(context)
+                                                    }
+                                                }
+                                            } else {
+                                                settingsManager.setVpnMode("ai_bypass")
+                                                if (state == "CONNECTED") {
+                                                    startVpnService(context)
+                                                }
                                             }
                                         }
                                     } else {
@@ -1854,15 +1892,15 @@ fun ConnectionDashboard(
                             Spacer(modifier = Modifier.height(20.dp))
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                             Spacer(modifier = Modifier.height(16.dp))
-                            
+
                             Text(
-                                text = stringResource(R.string.warp_port_title),
+                                text = "WARP Protocol",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = stringResource(R.string.warp_port_desc),
+                                text = "Switch between WireGuard and MASQUE (HTTP/2 & HTTP/3)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1871,22 +1909,169 @@ fun ConnectionDashboard(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                listOf("2408", "500", "1701", "4500").forEach { portStr ->
-                                    val isSelected = warpPort == portStr
+                                listOf("wireguard" to "WireGuard", "masque" to "MASQUE").forEach { (protoKey, protoName) ->
+                                    val isSelected = warpProtocol == protoKey
                                     FilterChip(
                                         selected = isSelected,
                                         onClick = {
                                             scope.launch {
-                                                settingsManager.setWarpPort(portStr)
-                                                if (state == "CONNECTED") {
-                                                    startVpnService(context)
+                                                if (protoKey == "masque" && (masquePrivateKey.isEmpty() || masquePublicKey.isEmpty())) {
+                                                    isRegisteringWarp = true
+                                                    val creds = registerMasqueAccount()
+                                                    isRegisteringWarp = false
+                                                    if (creds != null) {
+                                                        settingsManager.setMasqueCredentials(
+                                                            creds.privateKey,
+                                                            creds.publicKey,
+                                                            creds.ipv4,
+                                                            creds.ipv6,
+                                                            creds.endpoint
+                                                        )
+                                                        settingsManager.setWarpProtocol("masque")
+                                                        if (state == "CONNECTED") startVpnService(context)
+                                                    } else {
+                                                        android.widget.Toast.makeText(context, "MASQUE registration failed", android.widget.Toast.LENGTH_SHORT).show()
+                                                    }
+                                                } else {
+                                                    settingsManager.setWarpProtocol(protoKey)
+                                                    if (state == "CONNECTED") startVpnService(context)
                                                 }
                                             }
                                         },
-                                        label = { Text(portStr) },
+                                        label = { Text(protoName) },
                                         modifier = Modifier.weight(1f),
                                         shape = ExpressiveButtonShape
                                     )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(20.dp))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            if (warpProtocol == "masque") {
+                                Text(
+                                    text = "MASQUE Transport",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "HTTP version for CONNECT-IP tunnel (use HTTP/2 if QUIC is blocked)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    listOf("auto" to "Auto", "h2" to "HTTP/2", "h3" to "HTTP/3").forEach { (vKey, vName) ->
+                                        FilterChip(
+                                            selected = masqueVhttp == vKey,
+                                            onClick = {
+                                                scope.launch {
+                                                    settingsManager.setMasqueVhttp(vKey)
+                                                    if (state == "CONNECTED") startVpnService(context)
+                                                }
+                                            },
+                                            label = { Text(vName) },
+                                            modifier = Modifier.weight(1f),
+                                            shape = ExpressiveButtonShape
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(16.dp))
+                                Text(
+                                    text = "MASQUE SNI Preset",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(
+                                        "chatgpt.com" to "chatgpt.com",
+                                        "www.chess.com" to "chess.com",
+                                        "consumer-masque.cloudflareclient.com" to "default"
+                                    ).forEach { (sniVal, sniLabel) ->
+                                        FilterChip(
+                                            selected = masqueSni == sniVal,
+                                            onClick = {
+                                                scope.launch {
+                                                    settingsManager.setMasqueSni(sniVal)
+                                                    if (state == "CONNECTED") startVpnService(context)
+                                                }
+                                            },
+                                            label = { Text(sniLabel, maxLines = 1) },
+                                            modifier = Modifier.weight(1f),
+                                            shape = ExpressiveButtonShape
+                                        )
+                                    }
+                                }
+
+                                if (masquePrivateKey.isNotEmpty() && masquePublicKey.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    androidx.compose.material3.OutlinedButton(
+                                        onClick = {
+                                            scope.launch {
+                                                val ep = masqueEndpoint.ifEmpty { "162.159.198.2:443" }
+                                                val encPriv = java.net.URLEncoder.encode(masquePrivateKey, "UTF-8")
+                                                val encPub = java.net.URLEncoder.encode(masquePublicKey, "UTF-8")
+                                                val encIp = java.net.URLEncoder.encode(masqueIpv4.ifEmpty { "172.16.0.2" }, "UTF-8")
+                                                val encSni = java.net.URLEncoder.encode(masqueSni.ifEmpty { "chatgpt.com" }, "UTF-8")
+                                                val ipv6Param = if (masqueIpv6.isNotEmpty()) "&ipv6=${java.net.URLEncoder.encode(masqueIpv6, "UTF-8")}" else ""
+                                                val uri = "masque://$encPriv@$ep?public_key=$encPub&ip=$encIp$ipv6Param&vhttp=$masqueVhttp&sni=$encSni&mtu=1280#WARP-MASQUE"
+                                                val existing = settingsManager.manualServers.first()
+                                                val updated = if (existing.isBlank()) uri else "$existing\n$uri"
+                                                settingsManager.setManualServers(updated)
+                                                android.widget.Toast.makeText(context, "Saved WARP-MASQUE server to Manual", android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = ExpressiveButtonShape
+                                    ) {
+                                        Text("Save as MASQUE Server")
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    text = stringResource(R.string.warp_port_title),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = stringResource(R.string.warp_port_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    listOf("2408", "500", "1701", "4500").forEach { portStr ->
+                                        val isSelected = warpPort == portStr
+                                        FilterChip(
+                                            selected = isSelected,
+                                            onClick = {
+                                                scope.launch {
+                                                    settingsManager.setWarpPort(portStr)
+                                                    if (state == "CONNECTED") {
+                                                        startVpnService(context)
+                                                    }
+                                                }
+                                            },
+                                            label = { Text(portStr) },
+                                            modifier = Modifier.weight(1f),
+                                            shape = ExpressiveButtonShape
+                                        )
+                                    }
                                 }
                             }
                         }
