@@ -461,7 +461,7 @@ object ConfigInjector {
     private fun createDnsServer(tag: String, address: String, detour: String?): JSONObject {
         val serverObj = JSONObject()
         serverObj.put("tag", tag)
-        if (detour != null) {
+        if (!detour.isNullOrEmpty() && detour != "direct") {
             serverObj.put("detour", detour)
         }
 
@@ -559,11 +559,11 @@ object ConfigInjector {
 
         // 3. Local Bypass DNS Server for Iran domains (routes directly over physical network interface)
         val systemDnsAddr = getSystemDnsAddress(context, settings)
-        val directServer = createDnsServer("dns-direct", systemDnsAddr, "direct")
-        val shecanServer = createDnsServer("dns-shecan", "178.22.122.100", "direct")
-        val radarServer = createDnsServer("dns-radar", "10.202.10.10", "direct")
-        val online403Server = createDnsServer("dns-403", "10.202.10.202", "direct")
-        val bootstrapServer = createDnsServer("dns-bootstrap", systemDnsAddr, "direct")
+        val directServer = createDnsServer("dns-direct", systemDnsAddr, null)
+        val shecanServer = createDnsServer("dns-shecan", "178.22.122.100", null)
+        val radarServer = createDnsServer("dns-radar", "10.202.10.10", null)
+        val online403Server = createDnsServer("dns-403", "10.202.10.202", null)
+        val bootstrapServer = createDnsServer("dns-bootstrap", systemDnsAddr, null)
 
         if (settings.vpnMode == "gaming" && !settings.vpnModeTunnelGames) {
             servers.put(secureServer)

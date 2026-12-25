@@ -1161,9 +1161,9 @@ class ConfigInjectorTest {
         org.junit.Assert.assertEquals(1500, tunInbound!!.getInt("mtu"))
         org.junit.Assert.assertFalse(tunInbound.has("endpoint_independent_nat"))
 
-        // 2. Verify DNS independent_cache & cache_capacity
+        // 2. Verify deprecated DNS independent_cache is omitted & cache_capacity is set
         val dns = json.getJSONObject("dns")
-        org.junit.Assert.assertTrue(dns.getBoolean("independent_cache"))
+        org.junit.Assert.assertFalse(dns.has("independent_cache"))
         org.junit.Assert.assertEquals(4096, dns.getInt("cache_capacity"))
 
         // 3. Verify dialer keep-alive/timeouts and ALPN on VLESS TLS
