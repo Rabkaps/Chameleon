@@ -650,28 +650,6 @@ fun MainScreen(
         }
     }
 
-    // Auto-start MTProxy local service on launch if enabled and VPN is off
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val currentSettings = settingsManager.settings.first()
-            if (currentSettings.enableMtProxy) {
-                val state = VpnServiceWrapper.vpnState.value
-                if (state != "CONNECTED" && state != "CONNECTING") {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        val intent = Intent(context, VpnServiceWrapper::class.java).apply {
-                            action = VpnServiceWrapper.ACTION_START_PROXY
-                        }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            context.startForegroundService(intent)
-                        } else {
-                            context.startService(intent)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     var showImportDialog by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
     var showLogs by remember { mutableStateOf(false) }

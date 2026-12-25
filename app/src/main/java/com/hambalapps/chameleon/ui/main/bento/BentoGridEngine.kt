@@ -128,7 +128,6 @@ fun getBentoCardTitle(cardId: String): String = when (cardId) {
     "live_logs" -> "Live Logs"
     "mode_selector" -> "Routing Mode"
     "warp_status" -> "WARP Bypass"
-    "telegram_proxy" -> "Telegram Proxy"
     "auto_connect" -> "Fastest Server"
     else -> cardId
 }

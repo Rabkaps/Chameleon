@@ -70,9 +70,6 @@ class SettingsManager(private val context: Context) {
         val GLOBAL_CAMOUFLAGE_PINNED_IP = stringPreferencesKey("global_camouflage_pinned_ip")
         val GLOBAL_CAMOUFLAGE_CLEAN_POOL = stringPreferencesKey("global_camouflage_clean_pool")
         val ROOT_MODE = booleanPreferencesKey("root_mode")
-        val ENABLE_MTPROXY = booleanPreferencesKey("enable_mtproxy")
-        val MTPROXY_PORT = stringPreferencesKey("mtproxy_port")
-        val MTPROXY_SECRET = stringPreferencesKey("mtproxy_secret")
         val FAVORITE_SERVERS = stringSetPreferencesKey("favorite_servers")
         val APP_LANGUAGE = stringPreferencesKey("app_language")
         val DASHBOARD_CARDS = stringPreferencesKey("dashboard_cards")
@@ -140,9 +137,6 @@ class SettingsManager(private val context: Context) {
             globalCamouflageCustomIps = "",
             globalCamouflageTimeout = "600",
             globalCamouflagePinnedIp = "",
-            enableMtProxy = false,
-            mtProxyPort = "19999",
-            mtProxySecret = "ee000102030405060708090a0b0c0d0e0f7370656564746573742e6e6574",
             favoriteServers = emptySet(),
             ipVersion = "ipv4_only"
         )
@@ -220,9 +214,6 @@ class SettingsManager(private val context: Context) {
             globalCamouflageTimeout = prefs[GLOBAL_CAMOUFLAGE_TIMEOUT] ?: "600",
             globalCamouflagePinnedIp = prefs[GLOBAL_CAMOUFLAGE_PINNED_IP] ?: "",
             rootMode = prefs[ROOT_MODE] ?: false,
-            enableMtProxy = prefs[ENABLE_MTPROXY] ?: false,
-            mtProxyPort = prefs[MTPROXY_PORT] ?: "19999",
-            mtProxySecret = prefs[MTPROXY_SECRET] ?: "ee000102030405060708090a0b0c0d0e0f7370656564746573742e6e6574",
             favoriteServers = prefs[FAVORITE_SERVERS] ?: emptySet(),
             ipVersion = prefs[IP_VERSION] ?: "ipv4_only",
             blockQuic = prefs[BLOCK_QUIC] ?: false
@@ -231,9 +222,6 @@ class SettingsManager(private val context: Context) {
 
     val isAdvancedMode: Flow<Boolean> = context.dataStore.data.map { it[IS_ADVANCED_MODE] ?: false }.distinctUntilChanged()
     val enableDebugLogging: Flow<Boolean> = context.dataStore.data.map { it[ENABLE_DEBUG_LOGGING] ?: false }.distinctUntilChanged()
-    val enableMtProxy: Flow<Boolean> = context.dataStore.data.map { it[ENABLE_MTPROXY] ?: false }.distinctUntilChanged()
-    val mtProxyPort: Flow<String> = context.dataStore.data.map { it[MTPROXY_PORT] ?: "19999" }.distinctUntilChanged()
-    val mtProxySecret: Flow<String> = context.dataStore.data.map { it[MTPROXY_SECRET] ?: "ee000102030405060708090a0b0c0d0e0f7370656564746573742e6e6574" }.distinctUntilChanged()
     val bypassIran: Flow<Boolean> = context.dataStore.data.map { it[BYPASS_IRAN] ?: true }.distinctUntilChanged()
     val secureDns: Flow<String> = context.dataStore.data.map { it[SECURE_DNS] ?: "https://8.8.8.8/dns-query" }.distinctUntilChanged()
     val tunStack: Flow<String> = context.dataStore.data.map { it[TUN_STACK] ?: "system" }.distinctUntilChanged()
@@ -391,9 +379,6 @@ class SettingsManager(private val context: Context) {
     suspend fun setWarpPeerIp(value: String) { context.dataStore.edit { it[WARP_PEER_IP] = value } }
     suspend fun setShareVpnLan(value: Boolean) { context.dataStore.edit { it[SHARE_VPN_LAN] = value } }
     suspend fun setShareVpnPort(value: String) { context.dataStore.edit { it[SHARE_VPN_PORT] = value } }
-    suspend fun setEnableMtProxy(value: Boolean) { context.dataStore.edit { it[ENABLE_MTPROXY] = value } }
-    suspend fun setMtProxyPort(value: String) { context.dataStore.edit { it[MTPROXY_PORT] = value } }
-    suspend fun setMtProxySecret(value: String) { context.dataStore.edit { it[MTPROXY_SECRET] = value } }
 
     val globalCamouflageEnabled: Flow<Boolean> = context.dataStore.data.map { it[GLOBAL_CAMOUFLAGE_ENABLED] ?: false }.distinctUntilChanged()
     val globalCamouflagePreset: Flow<String> = context.dataStore.data.map { it[GLOBAL_CAMOUFLAGE_PRESET] ?: "cloudflare" }.distinctUntilChanged()
@@ -484,9 +469,6 @@ data class UserSettings(
     val globalCamouflageTimeout: String,
     val globalCamouflagePinnedIp: String,
     val rootMode: Boolean,
-    val enableMtProxy: Boolean,
-    val mtProxyPort: String,
-    val mtProxySecret: String,
     val favoriteServers: Set<String>,
     val ipVersion: String = "ipv4_only",
     val blockQuic: Boolean = false

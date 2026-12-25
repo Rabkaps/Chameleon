@@ -416,8 +416,8 @@ class ConfigInjectorTest {
         assert(tlsStls.getBoolean("enabled"))
         assert(tlsStls.getString("server_name") == "microsoft.com")
 
-        // 4. Snell parsing test
-        val snellUri = "snell://mypassword@my.snell.com:443?version=2&obfs=http&obfs-host=speedtest.net"
+        // 4. Snell parsing test (sing-box 1.14 schema)
+        val snellUri = "snell://mypassword@my.snell.com:443?version=4&obfs=http&obfs-host=speedtest.net"
         val configSnell = ConfigInjector.injectConfig(mockContext, snellUri, settings)
         val jsonSnell = org.json.JSONObject(configSnell)
         val outboundSnell = jsonSnell.getJSONArray("outbounds").getJSONObject(0)
@@ -425,55 +425,10 @@ class ConfigInjectorTest {
         val serverSnell = outboundSnell.getString("server")
         assert(serverSnell == "my.snell.com" || serverSnell.matches(Regex("\\d+\\.\\d+\\.\\d+\\.\\d+")))
         assert(outboundSnell.getInt("server_port") == 443)
-        assert(outboundSnell.getString("password") == "mypassword")
-        assert(outboundSnell.getInt("version") == 2)
-        val obfsSnell = outboundSnell.getJSONObject("obfs")
-        assert(obfsSnell.getString("type") == "http")
-        assert(obfsSnell.getString("host") == "speedtest.net")
-    }
-
-    @Test
-    fun testMTProxyInboundServer() {
-        // Test direct helper method
-        assert(ConfigInjector.normalizeMtProxySecret("dd000102030405060708090a0b0c0d0e0f") == "ee000102030405060708090a0b0c0d0e0f7370656564746573742e6e6574")
-        assert(ConfigInjector.normalizeMtProxySecret("000102030405060708090a0b0c0d0e0f") == "ee000102030405060708090a0b0c0d0e0f7370656564746573742e6e6574")
-        assert(ConfigInjector.normalizeMtProxySecret("ee000102030405060708090a0b0c0d0e0f676f6f676c652e636f6d") == "ee000102030405060708090a0b0c0d0e0f676f6f676c652e636f6d")
-
-        val mockContext = Mockito.mock(Context::class.java)
-        Mockito.`when`(mockContext.cacheDir).thenReturn(File(System.getProperty("java.io.tmpdir") ?: "/tmp"))
-        val settings = InjectorSettings(
-            bypassIran = true,
-            secureDns = "1.1.1.1",
-            tunStack = "system",
-            enableFragment = false,
-            fragmentLength = "10-20",
-            fragmentInterval = "10-20",
-            enableMux = true,
-            bypassLan = true,
-            vpnMode = "normal",
-            enableMtProxy = true,
-            mtProxyPort = "20202",
-            mtProxySecret = "dd000102030405060708090a0b0c0d0e0f"
-        )
-
-        val link = "vless://uuid@exit.host.com:443?security=tls"
-        val configStr = ConfigInjector.injectConfig(mockContext, link, settings)
-        val json = org.json.JSONObject(configStr)
-        val inbounds = json.getJSONArray("inbounds")
-        
-        var hasMtProxyInbound = false
-        for (i in 0 until inbounds.length()) {
-            val inbound = inbounds.getJSONObject(i)
-            if (inbound.optString("tag") == "mtproxy-in") {
-                hasMtProxyInbound = true
-                assert(inbound.getString("type") == "mtproxy")
-                assert(inbound.getString("listen") == "0.0.0.0")
-                assert(inbound.getInt("listen_port") == 20202)
-                val user = inbound.getJSONArray("users").getJSONObject(0)
-                assert(user.getString("secret") == "ee000102030405060708090a0b0c0d0e0f7370656564746573742e6e6574")
-            }
-        }
-        assert(hasMtProxyInbound) { "MTProxy inbound was not injected successfully" }
+        assert(outboundSnell.getString("psk") == "mypassword")
+        assert(outboundSnell.getInt("version") == 4)
+        assert(outboundSnell.getString("obfs_mode") == "http")
+        assert(outboundSnell.getString("obfs_host") == "speedtest.net")
     }
 
     @Test
@@ -626,39 +581,6 @@ class ConfigInjectorTest {
         val json = org.json.JSONObject(configStr)
         val outbound = json.getJSONArray("outbounds").getJSONObject(0)
         assert(!outbound.has("transport"))
-    }
-
-    @Test
-    fun testLocalProxyOnlyMode() {
-        val mockContext = Mockito.mock(Context::class.java)
-        Mockito.`when`(mockContext.cacheDir).thenReturn(File(System.getProperty("java.io.tmpdir") ?: "/tmp"))
-        val settings = InjectorSettings(
-            bypassIran = true,
-            secureDns = "1.1.1.1",
-            tunStack = "system",
-            enableFragment = false,
-            fragmentLength = "10-20",
-            fragmentInterval = "10-20",
-            enableMux = true,
-            bypassLan = true,
-            vpnMode = "normal",
-            localProxyOnly = true
-        )
-
-        val link = "vless://uuid@my.server.com:443?security=tls"
-        val configStr = ConfigInjector.injectConfig(mockContext, link, settings)
-        val json = org.json.JSONObject(configStr)
-        val inbounds = json.getJSONArray("inbounds")
-        
-        // Should NOT have the tun-in inbound
-        var hasTunInbound = false
-        for (i in 0 until inbounds.length()) {
-            val inbound = inbounds.getJSONObject(i)
-            if (inbound.optString("tag") == "tun-in") {
-                hasTunInbound = true
-            }
-        }
-        assert(!hasTunInbound)
     }
 
     @Test

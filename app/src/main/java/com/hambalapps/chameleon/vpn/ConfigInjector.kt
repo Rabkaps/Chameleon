@@ -43,10 +43,6 @@ data class InjectorSettings(
     val globalCamouflageTimeout: String = "600",
     val globalCamouflagePinnedIp: String = "",
     val rootMode: Boolean = false,
-    val enableMtProxy: Boolean = false,
-    val mtProxyPort: String = "19999",
-    val mtProxySecret: String = "ee000102030405060708090a0b0c0d0e0f7370656564746573742e6e6574",
-    val localProxyOnly: Boolean = false,
     val enableDebugLogging: Boolean = false,
     val vpnMtu: Int = 1500,
     val ipVersion: String = "ipv4_only",
@@ -322,14 +318,11 @@ object ConfigInjector {
             preResolveProxyServers(context, configJson, settings)
 
             // 2. Inject or update inbounds (TUN interface & LAN Proxy Sharing)
-            if (!settings.localProxyOnly) {
-                injectTunInbound(configJson, settings)
-            }
+            injectTunInbound(configJson, settings)
             if (settings.bypassIran) {
                 ensureRuleSetsExtracted(context)
             }
             injectLocalProxyInbound(configJson, settings)
-            injectMTProxyInbound(configJson, settings)
 
             // 3. Inject endpoints (for sing-box 1.11+ WireGuard)
             injectEndpoints(context, configJson, settings)
@@ -416,55 +409,6 @@ object ConfigInjector {
         }
         config.put("inbounds", newInbounds)
     }
-
-    private fun injectMTProxyInbound(config: JSONObject, settings: InjectorSettings) {
-        val inbounds = config.optJSONArray("inbounds") ?: JSONArray().also { config.put("inbounds", it) }
-        
-        val newInbounds = JSONArray()
-        for (i in 0 until inbounds.length()) {
-            val inbound = inbounds.optJSONObject(i) ?: continue
-            if (inbound.optString("tag") != "mtproxy-in") {
-                newInbounds.put(inbound)
-            }
-        }
-        
-        if (settings.enableMtProxy) {
-            val portVal = settings.mtProxyPort.toIntOrNull() ?: 19999
-            
-            val normalizedSecret = normalizeMtProxySecret(settings.mtProxySecret)
-
-            val mtProxyInbound = JSONObject().apply {
-                put("type", "mtproxy")
-                put("tag", "mtproxy-in")
-                put("listen", "0.0.0.0")
-                put("listen_port", portVal)
-                
-                val user = JSONObject().apply {
-                    put("secret", normalizedSecret)
-                }
-                put("users", JSONArray().apply { put(user) })
-            }
-            newInbounds.put(mtProxyInbound)
-        }
-        config.put("inbounds", newInbounds)
-    }
-
-    fun normalizeMtProxySecret(secret: String): String {
-        val trimmed = secret.trim()
-        val baseSecret = if (trimmed.startsWith("dd", ignoreCase = true)) {
-            "ee" + trimmed.substring(2)
-        } else if (!trimmed.startsWith("ee", ignoreCase = true)) {
-            "ee" + trimmed
-        } else {
-            trimmed
-        }
-        return if (baseSecret.startsWith("ee", ignoreCase = true) && baseSecret.length == 34) {
-            baseSecret + "7370656564746573742e6e6574"
-        } else {
-            baseSecret
-        }
-    }
-
 
     private fun getSystemDnsServers(context: Context): List<String> {
         val dnsList = mutableListOf<String>()
@@ -2412,15 +2356,12 @@ object ConfigInjector {
                 outbound.put("type", "snell")
                 outbound.put("server", host)
                 outbound.put("server_port", port)
-                outbound.put("password", userInfo)
-                outbound.put("version", queryParams["version"]?.toIntOrNull() ?: 2)
+                outbound.put("psk", userInfo)
+                outbound.put("version", queryParams["version"]?.toIntOrNull() ?: 4)
                 val obfsType = queryParams["obfs"]
                 if (obfsType != null && obfsType.isNotEmpty() && obfsType != "none") {
-                    val obfsObj = JSONObject().apply {
-                        put("type", obfsType)
-                        put("host", queryParams["obfs-host"] ?: queryParams["obfs_host"] ?: "speedtest.net")
-                    }
-                    outbound.put("obfs", obfsObj)
+                    outbound.put("obfs_mode", obfsType)
+                    outbound.put("obfs_host", queryParams["obfs-host"] ?: queryParams["obfs_host"] ?: "speedtest.net")
                 }
             }
 

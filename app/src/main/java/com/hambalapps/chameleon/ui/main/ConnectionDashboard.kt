@@ -529,9 +529,6 @@ fun ConnectionDashboard(
     val settingsState = settingsManager.settings.collectAsState(initial = null).value
     val warpDetourMode = settingsState?.warpDetourMode ?: "proxy"
     val warpPort = settingsState?.warpPort ?: "2408"
-    val enableMtProxy = settingsState?.enableMtProxy ?: false
-    val mtProxyPort = settingsState?.mtProxyPort ?: "19999"
-    val mtProxySecret = settingsState?.mtProxySecret ?: "dd000102030405060708090a0b0c0d0e0f"
     var isRegisteringWarp by remember { mutableStateOf(false) }
 
     // Recompute bento card brushes to exactly match Settings bento cards styling
@@ -2072,299 +2069,6 @@ fun ConnectionDashboard(
     }
 
     @Composable
-    fun TelegramProxyCard(cardSize: String = "2x1") {
-        val isCompactTile = cardSize == "1x1" || cardSize == "1x2"
-        val isExpanded = cardSize.endsWith("x2") || cardSize.endsWith("x3")
-        ExpressiveCard(
-            modifier = Modifier.fillMaxWidth(),
-            brush = secondaryCardBrush,
-            shape = ExpressiveCardShape,
-            borderBrush = cardBorderBrush,
-            cardStyle = cardStyle
-        ) {
-            if (isCompactTile) {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(12.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Icon(Icons.Default.Send, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                        Box(modifier = Modifier.size(8.dp).background(if (enableMtProxy) Color(0xFF64FFDA) else Color.Gray, CircleShape))
-                    }
-                    Column {
-                        Text("Telegram MTProxy", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text(if (enableMtProxy) "Proxy Active" else "Disabled", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            } else if (!isExpanded) {
-                Row(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Icon(
-                            imageVector = Icons.Default.Send,
-                            contentDescription = "Telegram Proxy",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Column {
-                            Text(
-                                text = "Telegram Proxy",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (enableMtProxy) "MTProxy Active" else "Disabled",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Switch(
-                        checked = enableMtProxy,
-                        onCheckedChange = { checked ->
-                            scope.launch {
-                                settingsManager.setEnableMtProxy(checked)
-                                if (state == "CONNECTED" || state == "CONNECTING") {
-                                    startVpnService(context)
-                                } else {
-                                    if (checked) {
-                                        val intent = Intent(context, VpnServiceWrapper::class.java).apply {
-                                            action = VpnServiceWrapper.ACTION_START_PROXY
-                                        }
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                            context.startForegroundService(intent)
-                                        } else {
-                                            context.startService(intent)
-                                        }
-                                    } else {
-                                        val intent = Intent(context, VpnServiceWrapper::class.java).apply {
-                                            action = VpnServiceWrapper.ACTION_STOP
-                                            putExtra("force_stop", true)
-                                        }
-                                        context.startService(intent)
-                                    }
-                                }
-                            }
-                        }
-                    )
-                }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Send,
-                                contentDescription = "Telegram Proxy",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Column {
-                                Text(
-                                    text = "Telegram Proxy",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Run local Telegram MTProxy server",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = enableMtProxy,
-                            onCheckedChange = { checked ->
-                                scope.launch {
-                                    settingsManager.setEnableMtProxy(checked)
-                                    settingsManager.enableMtProxy.first { it == checked }
-                                    
-                                    if (state == "CONNECTED") {
-                                        startVpnService(context)
-                                    } else {
-                                        if (checked) {
-                                            val intent = Intent(context, VpnServiceWrapper::class.java).apply {
-                                                action = VpnServiceWrapper.ACTION_START_PROXY
-                                            }
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                                context.startForegroundService(intent)
-                                            } else {
-                                                context.startService(intent)
-                                            }
-                                        } else {
-                                            val intent = Intent(context, VpnServiceWrapper::class.java).apply {
-                                                action = VpnServiceWrapper.ACTION_STOP
-                                                putExtra("force_stop", true)
-                                            }
-                                            context.startService(intent)
-                                        }
-                                    }
-                                }
-                            }
-                        )
-                    }
-
-                    val isExpanded = cardSize.endsWith("x2") || cardSize.endsWith("x3")
-                    AnimatedVisibility(
-                        visible = enableMtProxy && isExpanded,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
-                    ) {
-                        Column {
-                            Spacer(modifier = Modifier.height(16.dp))
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                            Spacer(modifier = Modifier.height(16.dp))
-
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Proxy Port",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Port for MTProxy (1024-65535)",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(16.dp))
-                                var portText by remember(mtProxyPort) { mutableStateOf(mtProxyPort) }
-                                OutlinedTextField(
-                                    value = portText,
-                                    onValueChange = {
-                                        portText = it
-                                        if (it.toIntOrNull() in 1024..65535) {
-                                            scope.launch {
-                                                settingsManager.setMtProxyPort(it)
-                                                if (state == "CONNECTED") {
-                                                    startVpnService(context)
-                                                } else {
-                                                    val intent = Intent(context, VpnServiceWrapper::class.java).apply {
-                                                        action = VpnServiceWrapper.ACTION_START_PROXY
-                                                    }
-                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                                        context.startForegroundService(intent)
-                                                    } else {
-                                                        context.startService(intent)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    },
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                    modifier = Modifier.width(90.dp),
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(16.dp))
-                            
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Secret Key",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "MTProto client obfuscated secret",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(16.dp))
-                                var secretText by remember(mtProxySecret) { mutableStateOf(mtProxySecret) }
-                                OutlinedTextField(
-                                    value = secretText,
-                                    onValueChange = {
-                                        secretText = it
-                                        val isLengthOk = it.length == 34 || it.length == 32
-                                        val startsWithValid = it.startsWith("dd", ignoreCase = true) || 
-                                                              it.startsWith("ee", ignoreCase = true) || 
-                                                              (it.length == 32 && !it.startsWith("dd", ignoreCase = true) && !it.startsWith("ee", ignoreCase = true))
-                                        if (isLengthOk && startsWithValid) {
-                                            scope.launch {
-                                                settingsManager.setMtProxySecret(it)
-                                                if (state == "CONNECTED") {
-                                                    startVpnService(context)
-                                                } else {
-                                                    val intent = Intent(context, VpnServiceWrapper::class.java).apply {
-                                                        action = VpnServiceWrapper.ACTION_START_PROXY
-                                                    }
-                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                                        context.startForegroundService(intent)
-                                                    } else {
-                                                        context.startService(intent)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    },
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                    modifier = Modifier.width(180.dp)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(16.dp))
-                            
-                            Button(
-                                onClick = {
-                                    val normalizedSecret = ConfigInjector.normalizeMtProxySecret(mtProxySecret)
-                                    val link = "https://t.me/proxy?server=127.0.0.1&port=${mtProxyPort}&secret=${normalizedSecret}"
-                                    val sendIntent: Intent = Intent().apply {
-                                        action = Intent.ACTION_SEND
-                                        putExtra(Intent.EXTRA_TEXT, link)
-                                        type = "text/plain"
-                                    }
-                                    val shareIntent = Intent.createChooser(sendIntent, null)
-                                    context.startActivity(shareIntent)
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = ExpressiveButtonShape
-                            ) {
-                                Icon(Icons.Default.Share, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Connect / Share Telegram Proxy")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    @Composable
     fun LoveNotesCard() {
         var showLoveNoteDialog by remember { mutableStateOf(false) }
         var currentLoveNote by remember { mutableStateOf("") }
@@ -2802,7 +2506,6 @@ fun ConnectionDashboard(
             "live_logs" -> LiveLogsDashboardCard(cardSize = cardSize)
             "mode_selector" -> GamingModeCard(cardSize = cardSize)
             "warp_status" -> BypassCard(cardSize = cardSize)
-            "telegram_proxy" -> TelegramProxyCard(cardSize = cardSize)
             "auto_connect" -> AutoConnectCard(cardSize = cardSize)
             else -> {}
         }
@@ -2849,7 +2552,7 @@ fun ConnectionDashboard(
         }
 
         val bentoItems = remember(activeCardIds, cardSizes) {
-            activeCardIds.map { cardId ->
+            activeCardIds.filter { it != "telegram_proxy" }.map { cardId ->
                 val defaultSize = when (cardId) {
                     "connect_button", "live_logs" -> "2x2"
                     "current_ip", "traffic" -> "1x1"
@@ -2897,7 +2600,6 @@ fun ConnectionDashboard(
             "live_logs" to ("Live Engine Stream" to "Real-time sing-box terminal log console"),
             "mode_selector" to ("VPN Routing Mode" to "Standard vs Gaming routing mode chips"),
             "warp_status" to ("WARP Detour Bypass" to "Cloudflare WARP account and detour options"),
-            "telegram_proxy" to ("Telegram MTProxy Server" to "Local MTProto proxy server toggle"),
             "auto_connect" to ("Auto-Connect Toggle" to "Fastest server on startup toggle")
         )
         val inactiveCards = allAvailableCards.filter { !activeCardIds.contains(it.first) }

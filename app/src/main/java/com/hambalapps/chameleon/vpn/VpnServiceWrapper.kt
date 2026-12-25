@@ -32,7 +32,6 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
 
     companion object {
         const val ACTION_START = "com.hambalapps.chameleon.START"
-        const val ACTION_START_PROXY = "com.hambalapps.chameleon.START_PROXY"
         const val ACTION_STOP = "com.hambalapps.chameleon.STOP"
         const val ACTION_SET_MODE = "com.hambalapps.chameleon.SET_MODE"
         const val ACTION_SET_SERVER = "com.hambalapps.chameleon.SET_SERVER"
@@ -107,7 +106,6 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
     }
 
     private var commandServer: CommandServer? = null
-    private var localProxyOnlyMode = false
     @Volatile
     private var tunFd: ParcelFileDescriptor? = null
     @Volatile
@@ -201,6 +199,8 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
                                 override fun setDefaultLogLevel(level: Int) {}
                                 override fun updateClashMode(mode: String?) {}
                                 override fun writeGroups(groups: OutboundGroupIterator?) {}
+                                override fun writeOutbounds(message: OutboundGroupItemIterator?) {}
+                                override fun writeDNSQuery(query: DnsQuery?) {}
                                 override fun writeLogs(logs: LogIterator?) {}
                                 
                                 var lastRxTotal = 0L
@@ -313,33 +313,12 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
 
         serviceScope.launch {
             val settingsManager = SettingsManager(applicationContext)
-            var prevMtProxy: Boolean? = null
-            var prevPort: String? = null
-            var prevSecret: String? = null
 
             settingsManager.settings.collect { settings ->
                 showLiveNotificationVal = settings.showLiveNotification
                 activeProfileVal = settings.activeProfile
                 if (isForeground) {
                     updateNotification(_vpnState.value)
-                }
-
-                val mtProxyChanged = prevMtProxy != null && (
-                    prevMtProxy != settings.enableMtProxy ||
-                    prevPort != settings.mtProxyPort ||
-                    prevSecret != settings.mtProxySecret
-                )
-                prevMtProxy = settings.enableMtProxy
-                prevPort = settings.mtProxyPort
-                prevSecret = settings.mtProxySecret
-
-                if (mtProxyChanged) {
-                    android.util.Log.i("Chameleon", "MTProxy settings changed! enableMtProxy=${settings.enableMtProxy}")
-                    if (_vpnState.value == "CONNECTED" || commandServer != null) {
-                        reloadVpnEngine()
-                    } else if (localProxyOnlyMode && !settings.enableMtProxy) {
-                        stopVpnEngine()
-                    }
                 }
             }
         }
@@ -357,24 +336,12 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
             }
         }
         if (action == ACTION_START) {
-            localProxyOnlyMode = false
             if (_vpnState.value == "CONNECTED" || commandServer != null) {
                 reloadVpnEngine()
             } else {
                 _vpnState.value = "CONNECTING"
                 startForegroundServiceNotification()
                 startVpnEngine()
-            }
-        } else if (action == ACTION_START_PROXY) {
-            localProxyOnlyMode = true
-            if (_vpnState.value != "CONNECTED" && _vpnState.value != "CONNECTING") {
-                if (commandServer != null) {
-                    reloadVpnEngine()
-                } else {
-                    _vpnState.value = "DISCONNECTED"
-                    startForegroundServiceNotification()
-                    startVpnEngine()
-                }
             }
         } else if (action == ACTION_STOP) {
             stopVpnEngine()
@@ -427,15 +394,11 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
             ProxyNameResolver.getProxyName(activeProfileVal, applicationContext)
         }
         
-        val contentText = if (localProxyOnlyMode) {
-            "Telegram Proxy server is running"
-        } else {
-            when (state) {
-                "CONNECTED" -> getString(R.string.notif_connected, nodeName)
-                "CONNECTING" -> getString(R.string.notif_connecting, nodeName)
-                "DISCONNECTING" -> getString(R.string.notif_disconnecting)
-                else -> getString(R.string.notif_disconnected)
-            }
+        val contentText = when (state) {
+            "CONNECTED" -> getString(R.string.notif_connected, nodeName)
+            "CONNECTING" -> getString(R.string.notif_connecting, nodeName)
+            "DISCONNECTING" -> getString(R.string.notif_disconnecting)
+            else -> getString(R.string.notif_disconnected)
         }
         
         val intent = Intent(applicationContext, MainActivity::class.java)
@@ -763,9 +726,6 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
                 val warpPeerIpVal = settingsManager.warpPeerIp.first()
                 val shareVpnLanVal = settingsManager.settings.first().shareVpnLan
                 val shareVpnPortVal = settingsManager.settings.first().shareVpnPort
-                val enableMtProxyVal = settingsManager.enableMtProxy.first()
-                val mtProxyPortVal = settingsManager.mtProxyPort.first()
-                val mtProxySecretVal = settingsManager.mtProxySecret.first()
                 val proxyChainsVal = settingsManager.proxyChains.first()
                 val camouflageSettingsVal = settingsManager.camouflageSettings.first()
                 val globalCamouflageEnabledVal = settingsManager.globalCamouflageEnabled.first()
@@ -826,10 +786,6 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
                     globalCamouflageTimeout = globalCamouflageTimeoutVal,
                     globalCamouflagePinnedIp = globalCamouflagePinnedIpVal,
                     rootMode = rootModeVal,
-                    enableMtProxy = enableMtProxyVal,
-                    mtProxyPort = mtProxyPortVal,
-                    mtProxySecret = mtProxySecretVal,
-                    localProxyOnly = localProxyOnlyMode,
                     ipVersion = ipVersionVal,
                     blockQuic = blockQuicVal
                 )
@@ -904,7 +860,7 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
                 closeTunFd()
                 commandServer?.startOrReloadService(configJson, overrideOptions)
 
-                if (!rootModeVal && !localProxyOnlyMode) {
+                if (!rootModeVal) {
                     // Wait up to 10 seconds for sing-box core to initialize the TUN interface
                     var waitCount = 0
                     while (tunFd == null && waitCount < 100) {
@@ -917,13 +873,8 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
                     }
                 }
 
-                if (localProxyOnlyMode) {
-                    _vpnState.value = "DISCONNECTED"
-                    log("Local Proxy running successfully (VPN Tunnel is disabled).")
-                } else {
-                    _vpnState.value = "CONNECTED"
-                    log("VPN Connected successfully.")
-                }
+                _vpnState.value = "CONNECTED"
+                log("VPN Connected successfully.")
                 if (rootModeVal) {
                     log("Root Mode is enabled. Configuring transparent proxy iptables rules...")
                     val portVal = shareVpnPortVal.toIntOrNull() ?: 10808
@@ -1013,7 +964,6 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
     }
 
     private fun stopVpnEngine() {
-        localProxyOnlyMode = false
         serviceScope.launch {
             try {
                 log("Stopping VPN Engine...")
@@ -1081,7 +1031,6 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
 
     override fun onDestroy() {
         CensorshipDiagnostics.setSocketProtector(null)
-        localProxyOnlyMode = false
         updateWakeLock("DISCONNECTED")
         if (rootModeVal) {
             val commands = listOf(
@@ -1277,18 +1226,27 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
             }
 
             // 3. Configure DNS Servers
-            val dnsServer = options.getDNSServerAddress()
-            if (dnsServer != null && dnsServer.getValue().isNotEmpty()) {
-                try {
-                    builder.addDnsServer(dnsServer.getValue())
-                } catch (e: Exception) {
-                    log("Failed to add DNS server ${dnsServer.getValue()}: ${e.message}")
+            val dnsServers = options.getDNSServerAddress()
+            val addedDns = mutableListOf<String>()
+            if (dnsServers != null) {
+                while (dnsServers.hasNext()) {
+                    val addr = dnsServers.next()
+                    if (!addr.isNullOrEmpty()) {
+                        try {
+                            builder.addDnsServer(addr)
+                            addedDns.add(addr)
+                        } catch (e: Exception) {
+                            log("Failed to add DNS server $addr: ${e.message}")
+                        }
+                    }
                 }
+            }
+            if (addedDns.isNotEmpty()) {
                 // Add one more IPv4 address for robust DNS hijacking
                 try {
-                    if (dnsServer.getValue() != "8.8.8.8") {
+                    if (!addedDns.contains("8.8.8.8")) {
                         builder.addDnsServer("8.8.8.8")
-                    } else {
+                    } else if (!addedDns.contains("8.8.4.4")) {
                         builder.addDnsServer("8.8.4.4")
                     }
                 } catch (e: Exception) {
@@ -1613,11 +1571,27 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
     override fun readWIFIState(): WIFIState? = null
 
     override fun localDNSTransport(): LocalDNSTransport? = null
-    override fun bindInterfaceControl(fd: Int, interfaceName: String?) {
-        log("bindInterfaceControl: fd=$fd, name=$interfaceName")
-    }
-    override fun systemCertificates(): StringIterator? = null
     override fun sendNotification(notification: Notification) {}
+    override fun cancelNotification(identifier: String?, typeID: Int) {}
+    override fun startNeighborMonitor(listener: NeighborUpdateListener?) {}
+    override fun closeNeighborMonitor(listener: NeighborUpdateListener?) {}
+    override fun registerMyInterface(name: String?) {}
+    override fun usePlatformShell(): Boolean = false
+    override fun checkPlatformShell() {}
+    override fun openShellSession(
+        user: PlatformUser?,
+        command: String?,
+        environ: StringIterator?,
+        term: String?,
+        rows: Int,
+        cols: Int
+    ): ShellSession? = null
+    override fun lookupUser(username: String?): PlatformUser? = null
+    override fun lookupSFTPServer(): String = ""
+    override fun readSystemSSHHostKey(): String = ""
+    override fun tailscaleHostname(): String = ""
+    override fun usePlatformBridge(): Boolean = false
+    override fun createBridge(options: BridgeOptions?): BridgeSession? = null
 
     override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
         log("startDefaultInterfaceMonitor called")
@@ -1698,8 +1672,8 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
         }
     }
     override fun underNetworkExtension(): Boolean = false
+    override fun underAppStore(): Boolean = false
     override fun usePlatformAutoDetectInterfaceControl(): Boolean = true
-    override fun useProcFS(): Boolean = false
 
     // --- CommandServerHandler Implementation ---
 
@@ -1724,6 +1698,8 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
     }
 
     override fun setSystemProxyEnabled(enabled: Boolean) {}
+    override fun triggerNativeCrash() {}
+    override fun connectSSHAgent(): Int = -1
 
 
     private fun copyDatabasesFromAssets() {

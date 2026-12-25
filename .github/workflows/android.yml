@@ -37,6 +37,13 @@ jobs:
       run: |
         echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 --decode > app/release.keystore
 
+    - name: Download sing-box-lx Core AAR
+      run: |
+        mkdir -p app/libs
+        curl -fL --retry 3 -o app/libs/libbox.aar \
+          https://github.com/Leadaxe/sing-box-lx/releases/download/v1.14.11-lx.61/libbox-legacy-1.14.11-lx.61.aar
+        echo "f3ba9f680d21cff3d3e0663cd8a4b636f57a0e4dad56a290fc65067aab911dbc  app/libs/libbox.aar" | sha256sum -c -
+
     - name: Build APK (Standard Only)
       run: ./gradlew assembleStandardRelease
 
