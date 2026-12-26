@@ -12,6 +12,8 @@ import com.hambalapps.chameleon.data.deserializeProxyChains
 import com.hambalapps.chameleon.data.deserializeCamouflageSettings
 import com.hambalapps.chameleon.data.ProxyChain
 import com.hambalapps.chameleon.data.CamouflageConfig
+import com.hambalapps.chameleon.data.DomainRoutingRule
+import com.hambalapps.chameleon.data.deserializeDomainRoutingRules
 
 data class InjectorSettings(
     val bypassIran: Boolean,
@@ -39,6 +41,7 @@ data class InjectorSettings(
     val masqueSni: String = "chatgpt.com",
     val warpPort: String = "2408",
     val warpPeerIp: String = "engage.cloudflareclient.com",
+    val domainRoutingRules: String = "",
     val shareVpnLan: Boolean = false,
     val shareVpnPort: String = "10808",
     val proxyChains: String = "",
@@ -71,16 +74,44 @@ object ConfigInjector {
         "levelinfinite.com", "steamstatic.com", "moonton.com", "mobilelegends.com"
     )
 
-    private val aiBypassDomains = listOf(
-        "google.com", "googleapis.com", "gstatic.com", "googleusercontent.com", "google.dev", "google.co", "google",
-        "ggpht.com", "ytimg.com", "youtube.com", "doubleclick.net", "google-analytics.com", "googletagmanager.com",
-        "g.co", "recaptcha.net",
-        "openai.com", "chatgpt.com", "oaistatic.com", "oaiusercontent.com",
-        "anthropic.com", "claude.ai",
-        "netflix.com", "netflix.net", "nflximg.net", "nflxvideo.net", "nflxso.net", "nflxext.com",
-        "aistudiocdn.com", "gemini.google.com", "generativelanguage.googleapis.com", "aistudio.google.com",
-        "ai.google.dev", "notebooklm.google.com", "antigravity.google.com", "aiplatform.googleapis.com"
+    val DOMAIN_PRESETS: Map<String, List<String>> = mapOf(
+        "gemini" to listOf(
+            "gemini.google.com", "aistudio.google.com", "generativelanguage.googleapis.com",
+            "aistudiocdn.com", "ai.google.dev", "notebooklm.google.com",
+            "antigravity.google.com", "aiplatform.googleapis.com", "deepmind.google"
+        ),
+        "openai" to listOf(
+            "openai.com", "chatgpt.com", "oaistatic.com", "oaiusercontent.com", "sora.com"
+        ),
+        "claude" to listOf(
+            "anthropic.com", "claude.ai", "claude.com"
+        ),
+        "google" to listOf(
+            "google.com", "googleapis.com", "gstatic.com", "googleusercontent.com",
+            "google.dev", "google.co", "ggpht.com", "ytimg.com", "youtube.com",
+            "g.co", "recaptcha.net"
+        ),
+        "streaming" to listOf(
+            "netflix.com", "netflix.net", "nflximg.net", "nflxvideo.net",
+            "nflxso.net", "nflxext.com", "spotify.com", "scdn.co"
+        )
     )
+
+    fun resolveRuleDomains(rule: DomainRoutingRule): List<String> {
+        return (rule.domainPresets.flatMap { DOMAIN_PRESETS[it].orEmpty() } + rule.customDomains)
+            .map { it.trim().lowercase().removePrefix(".") }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
+
+    private val aiBypassDomains = (
+        DOMAIN_PRESETS["google"].orEmpty() +
+        DOMAIN_PRESETS["openai"].orEmpty() +
+        DOMAIN_PRESETS["claude"].orEmpty() +
+        DOMAIN_PRESETS["streaming"].orEmpty() +
+        DOMAIN_PRESETS["gemini"].orEmpty() +
+        listOf("google", "doubleclick.net", "google-analytics.com", "googletagmanager.com")
+    ).distinct()
 
     val WHITELISTED_FALLBACK_SNIS = listOf(
         "www.apple.com",
@@ -348,11 +379,14 @@ object ConfigInjector {
             // 5. Inject direct/block outbounds
             injectOutbounds(context, configJson, settings)
 
+            // 5b. Inject selectable per-domain routing rule outbounds/endpoints
+            val customDomainRules = injectDomainRoutingRuleTargets(configJson, settings)
+
             // 6. Inject or update DNS (Split DNS rules)
             injectDns(context, configJson, settings)
 
-            // 7. Inject or update Routing Rules (Iran bypass)
-            injectRouting(context, configJson, settings)
+            // 7. Inject or update Routing Rules (Iran bypass + custom domain rules)
+            injectRouting(context, configJson, settings, customDomainRules)
 
             // Validate and log Reality outbound configuration
             validateRealityOutbounds(configJson)
@@ -653,7 +687,189 @@ object ConfigInjector {
         config.put("dns", dns)
     }
 
-    private fun injectRouting(context: Context, config: JSONObject, settings: InjectorSettings) {
+    private fun injectDomainRoutingRuleTargets(
+        config: JSONObject,
+        settings: InjectorSettings
+    ): List<JSONObject> {
+        val enabledRules = deserializeDomainRoutingRules(settings.domainRoutingRules).filter { it.enabled }
+        if (enabledRules.isEmpty()) return emptyList()
+
+        val outbounds = config.optJSONArray("outbounds") ?: JSONArray().also { config.put("outbounds", it) }
+        val endpoints = config.optJSONArray("endpoints") ?: JSONArray().also { config.put("endpoints", it) }
+        val routeRules = mutableListOf<JSONObject>()
+
+        val dialerTypes = setOf(
+            "vless", "vmess", "trojan", "shadowsocks", "shadowsocksr",
+            "hysteria2", "tuic", "socks", "http", "shadowtls", "mieru", "snell", "ssh"
+        )
+
+        enabledRules.forEachIndexed { idx, rule ->
+            val domains = resolveRuleDomains(rule)
+            if (domains.isEmpty()) return@forEachIndexed
+
+            val ruleTag = "rule-out-$idx"
+            when (rule.outboundType) {
+                "direct" -> {
+                    routeRules.add(JSONObject().apply {
+                        put("domain_suffix", JSONArray(domains))
+                        put("outbound", "direct")
+                    })
+                }
+                "block" -> {
+                    routeRules.add(JSONObject().apply {
+                        put("domain_suffix", JSONArray(domains))
+                        put("action", "reject")
+                        put("method", "default")
+                    })
+                }
+                "warp_masque" -> {
+                    if (settings.masquePrivateKey.isEmpty() || settings.masquePublicKey.isEmpty()) {
+                        return@forEachIndexed
+                    }
+                    val rawEndpoint = settings.masqueEndpoint.ifEmpty { "162.159.198.2:443" }
+                    val epHost = if (rawEndpoint.startsWith("[")) {
+                        rawEndpoint.substringAfter("[").substringBefore("]")
+                    } else {
+                        rawEndpoint.substringBeforeLast(":")
+                    }.ifEmpty { "162.159.198.2" }
+                    val epPort = rawEndpoint.substringAfterLast(":").toIntOrNull() ?: 443
+                    val sni = settings.masqueSni.ifEmpty { "chatgpt.com" }
+                    val masqueOut = JSONObject().apply {
+                        put("type", "masque")
+                        put("tag", ruleTag)
+                        put("profile", "cloudflare")
+                        put("server", epHost)
+                        put("server_port", epPort)
+                        put("vhttp", settings.masqueVhttp.ifEmpty { "auto" })
+                        put("private_key", settings.masquePrivateKey)
+                        put("public_key", settings.masquePublicKey)
+                        put("ip", settings.masqueIpv4.ifEmpty { "172.16.0.2" })
+                        if (settings.masqueIpv6.isNotEmpty()) put("ipv6", settings.masqueIpv6)
+                        put("mtu", 1280)
+                        if (rule.detourMode.isNotEmpty() && rule.detourMode != "direct") {
+                            put("detour", rule.detourMode)
+                        }
+                        put("tls", JSONObject().apply {
+                            put("enabled", true)
+                            put("server_name", sni)
+                            if (settings.enableFragment) {
+                                put("fragment", true)
+                                put("fragment_fallback_delay", "500ms")
+                            }
+                        })
+                    }
+                    outbounds.put(masqueOut)
+                    routeRules.add(JSONObject().apply {
+                        put("domain_suffix", JSONArray(domains))
+                        put("outbound", ruleTag)
+                    })
+                }
+                "warp_wg" -> {
+                    if (settings.warpPrivateKey.isEmpty()) {
+                        return@forEachIndexed
+                    }
+                    val ipAddress = settings.warpIpAddress.ifEmpty { "172.16.0.2/32" }
+                    val formattedIp = when {
+                        ipAddress.contains("/") -> ipAddress
+                        ipAddress.contains(":") -> "$ipAddress/128"
+                        else -> "$ipAddress/32"
+                    }
+                    val portVal = settings.warpPort.ifEmpty { "2408" }.toIntOrNull() ?: 2408
+                    val peerIp = settings.warpPeerIp.ifEmpty { "engage.cloudflareclient.com" }
+                    val wgEp = JSONObject().apply {
+                        put("type", "wireguard")
+                        put("tag", ruleTag)
+                        put("system", false)
+                        put("mtu", settings.vpnMtu.coerceAtMost(1280))
+                        put("address", JSONArray().apply {
+                            put(formattedIp)
+                            put("fd00:0005:9c40:a1f2:0000:0000:0000:0001/128")
+                        })
+                        put("private_key", settings.warpPrivateKey)
+                        if (rule.detourMode.isNotEmpty() && rule.detourMode != "direct") {
+                            put("detour", rule.detourMode)
+                        }
+                        put("peers", JSONArray().apply {
+                            put(JSONObject().apply {
+                                put("address", peerIp)
+                                put("port", portVal)
+                                put("public_key", settings.warpPublicKey.ifEmpty { "bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=" })
+                                put("allowed_ips", JSONArray().apply {
+                                    put("0.0.0.0/0")
+                                    put("::/0")
+                                })
+                            })
+                        })
+                    }
+                    endpoints.put(wgEp)
+                    routeRules.add(JSONObject().apply {
+                        put("domain_suffix", JSONArray(domains))
+                        put("outbound", ruleTag)
+                    })
+                }
+                "custom_node" -> {
+                    val uri = rule.customNodeUri.trim()
+                    if (uri.isEmpty()) return@forEachIndexed
+                    val parsed = try {
+                        parseOutboundFromUri(uri, ruleTag)
+                    } catch (e: Exception) {
+                        return@forEachIndexed
+                    }
+                    parsed.remove("_original_link")
+                    parsed.put("tag", ruleTag)
+                    if (rule.detourMode == "proxy") {
+                        parsed.put("detour", "proxy")
+                    } else {
+                        parsed.remove("detour")
+                    }
+                    val type = parsed.optString("type").lowercase()
+                    if (type.isEmpty()) return@forEachIndexed
+                    if (type == "wireguard" || type == "amneziawg") {
+                        val ep = convertWireGuardOutboundToEndpoint(parsed)
+                        endpoints.put(ep)
+                    } else {
+                        val tls = parsed.optJSONObject("tls")
+                        if (tls != null && parsed.isRealityOutbound()) {
+                            tls.optJSONObject("reality")?.let { r ->
+                                if (r.has("publicKey") && !r.has("public_key")) r.put("public_key", r.optString("publicKey"))
+                                if (r.has("shortId") && !r.has("short_id")) r.put("short_id", r.optString("shortId"))
+                                r.put("short_id", r.optString("short_id").trim().lowercase())
+                                r.remove("support_x25519mlkem768")
+                            }
+                            tls.remove("alpn")
+                            val utls = tls.optJSONObject("utls") ?: JSONObject().also { tls.put("utls", it) }
+                            utls.put("enabled", true)
+                            if (utls.optString("fingerprint").isEmpty()) utls.put("fingerprint", "chrome")
+                        } else if (tls != null && tls.optBoolean("enabled", false) && !tls.has("utls") && type != "masque") {
+                            tls.put("utls", JSONObject().apply {
+                                put("enabled", true)
+                                put("fingerprint", "chrome")
+                            })
+                        }
+                        if (dialerTypes.contains(type)) {
+                            if (!parsed.has("connect_timeout")) parsed.put("connect_timeout", "5s")
+                            if (!parsed.has("tcp_keep_alive")) parsed.put("tcp_keep_alive", "30s")
+                            if (!parsed.has("tcp_keep_alive_interval")) parsed.put("tcp_keep_alive_interval", "10s")
+                            if (settings.ipVersion.isNotEmpty()) parsed.put("domain_strategy", settings.ipVersion)
+                        }
+                        outbounds.put(parsed)
+                    }
+                    routeRules.add(JSONObject().apply {
+                        put("domain_suffix", JSONArray(domains))
+                        put("outbound", ruleTag)
+                    })
+                }
+            }
+        }
+        return routeRules
+    }
+
+    private fun injectRouting(
+        context: Context,
+        config: JSONObject,
+        settings: InjectorSettings,
+        customDomainRules: List<JSONObject> = emptyList()
+    ) {
         val route = config.optJSONObject("route") ?: JSONObject().also { config.put("route", it) }
         val rules = route.optJSONArray("rules") ?: JSONArray().also { route.put("rules", it) }
 
@@ -896,14 +1112,18 @@ object ConfigInjector {
             newRules.put(irSuffix)
         }
 
-        // 6. Gaming / AI Bypass Outbounds Rules
+        // 6. Gaming / Custom Domain Routing / Legacy AI Bypass Outbounds Rules
         if (settings.vpnMode == "gaming") {
             val gameRouteRule = JSONObject().apply {
                 put("domain_suffix", JSONArray(gamingDomains))
                 put("outbound", if (settings.vpnModeTunnelGames) "proxy" else "direct")
             }
             newRules.put(gameRouteRule)
-        } else if (settings.vpnMode == "ai_bypass" && (
+        }
+        for (domainRule in customDomainRules) {
+            newRules.put(domainRule)
+        }
+        if (customDomainRules.isEmpty() && settings.vpnMode == "ai_bypass" && (
                 (settings.warpProtocol != "masque" && settings.warpPrivateKey.isNotEmpty()) ||
                 (settings.warpProtocol == "masque" && settings.masquePrivateKey.isNotEmpty() && settings.masquePublicKey.isNotEmpty())
             )

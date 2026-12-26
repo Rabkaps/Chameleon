@@ -65,6 +65,7 @@ class SettingsManager(private val context: Context) {
         val MASQUE_SNI = stringPreferencesKey("masque_sni")
         val WARP_PORT = stringPreferencesKey("warp_port")
         val WARP_PEER_IP = stringPreferencesKey("warp_peer_ip")
+        val DOMAIN_ROUTING_RULES = stringPreferencesKey("domain_routing_rules")
         val SHARE_VPN_LAN = booleanPreferencesKey("share_vpn_lan")
         val SHARE_VPN_PORT = stringPreferencesKey("share_vpn_port")
         val PROXY_CHAINS = stringPreferencesKey("proxy_chains")
@@ -140,6 +141,7 @@ class SettingsManager(private val context: Context) {
             masqueSni = "chatgpt.com",
             warpPort = "2408",
             warpPeerIp = "engage.cloudflareclient.com",
+            domainRoutingRules = "",
             shareVpnLan = false,
             shareVpnPort = "10808",
             deserializedSubscriptions = emptyList(),
@@ -225,6 +227,7 @@ class SettingsManager(private val context: Context) {
             masqueSni = prefs[MASQUE_SNI] ?: "chatgpt.com",
             warpPort = prefs[WARP_PORT] ?: "2408",
             warpPeerIp = prefs[WARP_PEER_IP] ?: "engage.cloudflareclient.com",
+            domainRoutingRules = prefs[DOMAIN_ROUTING_RULES] ?: "",
             shareVpnLan = prefs[SHARE_VPN_LAN] ?: false,
             shareVpnPort = prefs[SHARE_VPN_PORT] ?: "10808",
             deserializedSubscriptions = deserialized,
@@ -286,6 +289,7 @@ class SettingsManager(private val context: Context) {
     val warpDetourMode: Flow<String> = context.dataStore.data.map { it[WARP_DETOUR_MODE] ?: "proxy" }.distinctUntilChanged()
     val warpPort: Flow<String> = context.dataStore.data.map { it[WARP_PORT] ?: "2408" }.distinctUntilChanged()
     val warpPeerIp: Flow<String> = context.dataStore.data.map { it[WARP_PEER_IP] ?: "engage.cloudflareclient.com" }.distinctUntilChanged()
+    val domainRoutingRules: Flow<String> = context.dataStore.data.map { it[DOMAIN_ROUTING_RULES] ?: "" }.distinctUntilChanged()
     val proxyChains: Flow<String> = context.dataStore.data.map { it[PROXY_CHAINS] ?: "" }.distinctUntilChanged()
     val camouflageSettings: Flow<String> = context.dataStore.data.map { it[CAMOUFLAGE_SETTINGS] ?: "" }.distinctUntilChanged()
     val rootMode: Flow<Boolean> = context.dataStore.data.map { it[ROOT_MODE] ?: false }.distinctUntilChanged()
@@ -428,6 +432,7 @@ class SettingsManager(private val context: Context) {
     suspend fun setMasqueSni(value: String) { context.dataStore.edit { it[MASQUE_SNI] = value } }
     suspend fun setWarpPort(value: String) { context.dataStore.edit { it[WARP_PORT] = value } }
     suspend fun setWarpPeerIp(value: String) { context.dataStore.edit { it[WARP_PEER_IP] = value } }
+    suspend fun setDomainRoutingRules(value: String) { context.dataStore.edit { it[DOMAIN_ROUTING_RULES] = value } }
     suspend fun setShareVpnLan(value: Boolean) { context.dataStore.edit { it[SHARE_VPN_LAN] = value } }
     suspend fun setShareVpnPort(value: String) { context.dataStore.edit { it[SHARE_VPN_PORT] = value } }
 
@@ -515,6 +520,7 @@ data class UserSettings(
     val masqueSni: String = "chatgpt.com",
     val warpPort: String,
     val warpPeerIp: String,
+    val domainRoutingRules: String = "",
     val shareVpnLan: Boolean,
     val shareVpnPort: String,
     val deserializedSubscriptions: List<Subscription>,
@@ -558,6 +564,106 @@ data class CamouflageConfig(
     val customSni: String,
     val customHost: String
 )
+
+data class DomainRoutingRule(
+    val id: String,
+    val name: String,
+    val enabled: Boolean = false,
+    val outboundType: String,          // "custom_node", "warp_masque", "warp_wg", "direct", "block"
+    val customNodeUri: String = "",
+    val detourMode: String = "proxy",  // "proxy" or "direct"
+    val domainPresets: List<String> = emptyList(), // "gemini", "openai", "claude", "google", "streaming"
+    val customDomains: List<String> = emptyList()
+)
+
+fun defaultDomainRoutingRules(): List<DomainRoutingRule> = listOf(
+    DomainRoutingRule(
+        id = "premade_gemini",
+        name = "Gemini & Google AI",
+        enabled = false,
+        outboundType = "warp_masque",
+        detourMode = "proxy",
+        domainPresets = listOf("gemini")
+    ),
+    DomainRoutingRule(
+        id = "premade_ai_chat",
+        name = "OpenAI & Claude",
+        enabled = false,
+        outboundType = "warp_masque",
+        detourMode = "proxy",
+        domainPresets = listOf("openai", "claude")
+    ),
+    DomainRoutingRule(
+        id = "premade_streaming",
+        name = "Streaming (Netflix / Spotify)",
+        enabled = false,
+        outboundType = "warp_wg",
+        detourMode = "proxy",
+        domainPresets = listOf("streaming")
+    )
+)
+
+fun serializeDomainRoutingRules(rules: List<DomainRoutingRule>): String {
+    val arr = org.json.JSONArray()
+    for (rule in rules) {
+        val obj = org.json.JSONObject().apply {
+            put("id", rule.id)
+            put("name", rule.name)
+            put("enabled", rule.enabled)
+            put("outboundType", rule.outboundType)
+            put("customNodeUri", rule.customNodeUri)
+            put("detourMode", rule.detourMode)
+            put("domainPresets", org.json.JSONArray(rule.domainPresets))
+            put("customDomains", org.json.JSONArray(rule.customDomains))
+        }
+        arr.put(obj)
+    }
+    return arr.toString()
+}
+
+fun deserializeDomainRoutingRules(raw: String?): List<DomainRoutingRule> {
+    if (raw == null || raw.isBlank()) return defaultDomainRoutingRules()
+    return try {
+        val arr = org.json.JSONArray(raw)
+        val result = mutableListOf<DomainRoutingRule>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val presetsArr = obj.optJSONArray("domainPresets")
+            val presets = buildList {
+                if (presetsArr != null) {
+                    for (j in 0 until presetsArr.length()) {
+                        val p = presetsArr.optString(j).trim()
+                        if (p.isNotEmpty()) add(p)
+                    }
+                }
+            }
+            val customArr = obj.optJSONArray("customDomains")
+            val customs = buildList {
+                if (customArr != null) {
+                    for (j in 0 until customArr.length()) {
+                        val d = customArr.optString(j).trim()
+                        if (d.isNotEmpty()) add(d)
+                    }
+                }
+            }
+            result.add(
+                DomainRoutingRule(
+                    id = obj.optString("id").ifEmpty { "rule_$i" },
+                    name = obj.optString("name").ifEmpty { "Rule ${i + 1}" },
+                    enabled = obj.optBoolean("enabled", false),
+                    outboundType = obj.optString("outboundType").ifEmpty { "warp_masque" },
+                    customNodeUri = obj.optString("customNodeUri", ""),
+                    detourMode = obj.optString("detourMode").ifEmpty { "proxy" },
+                    domainPresets = presets,
+                    customDomains = customs
+                )
+            )
+        }
+        result
+    } catch (e: Exception) {
+        defaultDomainRoutingRules()
+    }
+}
 
 fun deserializeSubscriptions(data: String): List<Subscription> {
     if (data.isEmpty()) return emptyList()

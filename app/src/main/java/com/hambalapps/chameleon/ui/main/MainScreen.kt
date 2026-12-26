@@ -666,6 +666,7 @@ fun MainScreen(
     }
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { tabs.size })
     var isRegisteringWarp by remember { mutableStateOf(false) }
+    var showWarpMasqueSheet by remember { mutableStateOf(false) }
     var isFetching by remember { mutableStateOf(false) }
     var fetchError by remember { mutableStateOf<String?>(null) }
     var subUrlInput by remember { mutableStateOf("") }
@@ -3975,6 +3976,51 @@ fun MainScreen(
                                             }
                                         }
 
+                                        Spacer(modifier = Modifier.height(16.dp))
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                        Spacer(modifier = Modifier.height(16.dp))
+
+                                        // WARP & MASQUE
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { showWarpMasqueSheet = true },
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(Icons.Default.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                                Column {
+                                                    Text("WARP & Domain Routing", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                                    val activeRulesCount = remember(settings.domainRoutingRules) {
+                                                        com.hambalapps.chameleon.data.deserializeDomainRoutingRules(settings.domainRoutingRules)
+                                                            .count { it.enabled }
+                                                    }
+                                                    val warpSubtitle = when {
+                                                        activeRulesCount > 0 ->
+                                                            "$activeRulesCount routing rule${if (activeRulesCount == 1) "" else "s"} active"
+                                                        settings.vpnMode == "ai_bypass" && settings.warpProtocol == "masque" ->
+                                                            "Active • MASQUE (${settings.masqueVhttp}, ${settings.masqueSni})"
+                                                        settings.vpnMode == "ai_bypass" ->
+                                                            "Active • WireGuard (:${settings.warpPort})"
+                                                        else ->
+                                                            "Route Gemini, AI, or custom domains to any outbound"
+                                                    }
+                                                    Text(
+                                                        text = warpSubtitle,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            Icon(
+                                                imageVector = Icons.Default.KeyboardArrowRight,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+
                                         AnimatedVisibility(visible = showAdvancedSettings) {
                                             Column {
                                                 Spacer(modifier = Modifier.height(16.dp))
@@ -5779,6 +5825,15 @@ fun MainScreen(
     }
 
     // Import Profile Dialog
+    if (showWarpMasqueSheet) {
+        WarpMasqueConfigSheet(
+            settingsManager = settingsManager,
+            vpnState = vpnState,
+            onDismiss = { showWarpMasqueSheet = false },
+            onReloadVpn = { startVpnService(context) }
+        )
+    }
+
     if (showImportDialog) {
         val isImportingSubscription = remember(importText) {
             parseSubscriptionUrls(importText).isNotEmpty()

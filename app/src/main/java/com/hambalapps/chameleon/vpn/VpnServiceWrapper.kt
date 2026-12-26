@@ -732,6 +732,7 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
                 val masqueSniVal = settingsManager.masqueSni.first()
                 val warpPortVal = settingsManager.warpPort.first()
                 val warpPeerIpVal = settingsManager.warpPeerIp.first()
+                val domainRoutingRulesVal = settingsManager.domainRoutingRules.first()
                 val shareVpnLanVal = settingsManager.settings.first().shareVpnLan
                 val shareVpnPortVal = settingsManager.settings.first().shareVpnPort
                 val proxyChainsVal = settingsManager.proxyChains.first()
@@ -790,6 +791,7 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
                     masqueSni = masqueSniVal,
                     warpPort = warpPortVal,
                     warpPeerIp = warpPeerIpVal,
+                    domainRoutingRules = domainRoutingRulesVal,
                     shareVpnLan = shareVpnLanVal,
                     shareVpnPort = shareVpnPortVal,
                     proxyChains = proxyChainsVal,

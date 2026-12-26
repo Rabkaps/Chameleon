@@ -1277,5 +1277,164 @@ class ConfigInjectorTest {
         org.junit.Assert.assertEquals(privB64, masqueOut.getString("private_key"))
         org.junit.Assert.assertEquals(pubB64, masqueOut.getString("public_key"))
     }
+
+    @Test
+    fun testDomainRoutingRuleSerializationRoundTrip() {
+        val defaults = com.hambalapps.chameleon.data.deserializeDomainRoutingRules("")
+        org.junit.Assert.assertEquals(3, defaults.size)
+        org.junit.Assert.assertTrue(defaults.all { !it.enabled })
+
+        val emptyExplicit = com.hambalapps.chameleon.data.deserializeDomainRoutingRules("[]")
+        org.junit.Assert.assertTrue(emptyExplicit.isEmpty())
+
+        val sample = listOf(
+            com.hambalapps.chameleon.data.DomainRoutingRule(
+                id = "r1",
+                name = "Gemini via US",
+                enabled = true,
+                outboundType = "custom_node",
+                customNodeUri = "vless://uuid@us.example.com:443?security=tls&sni=us.example.com#US",
+                detourMode = "proxy",
+                domainPresets = listOf("gemini"),
+                customDomains = listOf("perplexity.ai", ".x.ai")
+            )
+        )
+        val encoded = com.hambalapps.chameleon.data.serializeDomainRoutingRules(sample)
+        val decoded = com.hambalapps.chameleon.data.deserializeDomainRoutingRules(encoded)
+        org.junit.Assert.assertEquals(sample, decoded)
+    }
+
+    @Test
+    fun testDomainRoutingRulesMultiOutbound() {
+        val (privB64, pubB64) = generateSec1EcP256KeyPair()
+        val mockContext = Mockito.mock(Context::class.java)
+        Mockito.`when`(mockContext.cacheDir).thenReturn(File(System.getProperty("java.io.tmpdir") ?: "/tmp"))
+
+        val rules = listOf(
+            com.hambalapps.chameleon.data.DomainRoutingRule(
+                id = "r_gemini",
+                name = "Gemini via VLESS",
+                enabled = true,
+                outboundType = "custom_node",
+                customNodeUri = "vless://463e7702-e5e0-4ab4-a84c-392f4927ce77@1.2.3.5:443?security=tls&sni=example.com#US",
+                detourMode = "proxy",
+                domainPresets = listOf("gemini"),
+                customDomains = listOf("perplexity.ai")
+            ),
+            com.hambalapps.chameleon.data.DomainRoutingRule(
+                id = "r_openai",
+                name = "OpenAI via MASQUE",
+                enabled = true,
+                outboundType = "warp_masque",
+                detourMode = "direct",
+                domainPresets = listOf("openai")
+            ),
+            com.hambalapps.chameleon.data.DomainRoutingRule(
+                id = "r_claude",
+                name = "Claude via WARP WG",
+                enabled = true,
+                outboundType = "warp_wg",
+                detourMode = "proxy",
+                domainPresets = listOf("claude")
+            ),
+            com.hambalapps.chameleon.data.DomainRoutingRule(
+                id = "r_block",
+                name = "Block Ads",
+                enabled = true,
+                outboundType = "block",
+                customDomains = listOf("ads.example.com")
+            ),
+            com.hambalapps.chameleon.data.DomainRoutingRule(
+                id = "r_direct",
+                name = "Direct Site",
+                enabled = true,
+                outboundType = "direct",
+                customDomains = listOf("local.example.com")
+            )
+        )
+
+        val settings = InjectorSettings(
+            bypassIran = true,
+            secureDns = "https://8.8.8.8/dns-query",
+            tunStack = "system",
+            enableFragment = false,
+            fragmentLength = "10-20",
+            fragmentInterval = "10",
+            enableMux = false,
+            bypassLan = true,
+            vpnMode = "standard",
+            warpPrivateKey = "qO3j6o2uM9Y2vW8xY1Z3a5b7c9d1e3f5g7h9i1j3k5l=",
+            warpPublicKey = "bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=",
+            warpIpAddress = "172.16.0.2/32",
+            masquePrivateKey = privB64,
+            masquePublicKey = pubB64,
+            masqueIpv4 = "172.16.0.2",
+            masqueEndpoint = "162.159.198.2:443",
+            masqueVhttp = "auto",
+            masqueSni = "chatgpt.com",
+            domainRoutingRules = com.hambalapps.chameleon.data.serializeDomainRoutingRules(rules)
+        )
+
+        val mainLink = "vless://463e7702-e5e0-4ab4-a84c-392f4927ce77@1.2.3.4:443?security=tls&sni=example.com#Main"
+        val jsonStr = ConfigInjector.injectConfig(mockContext, mainLink, settings)
+        val json = org.json.JSONObject(jsonStr)
+
+        val outbounds = json.getJSONArray("outbounds")
+        val endpoints = json.getJSONArray("endpoints")
+        val outTags = (0 until outbounds.length()).map { outbounds.getJSONObject(it).optString("tag") }
+        val epTags = (0 until endpoints.length()).map { endpoints.getJSONObject(it).optString("tag") }
+
+        org.junit.Assert.assertTrue("Expected custom VLESS rule-out-0", outTags.contains("rule-out-0"))
+        org.junit.Assert.assertTrue("Expected MASQUE rule-out-1", outTags.contains("rule-out-1"))
+        org.junit.Assert.assertTrue("Expected WARP WG endpoint rule-out-2", epTags.contains("rule-out-2"))
+
+        val routeRules = json.getJSONObject("route").getJSONArray("rules")
+        val routeOutbounds = (0 until routeRules.length()).map { routeRules.getJSONObject(it).optString("outbound") }
+        org.junit.Assert.assertTrue(routeOutbounds.contains("rule-out-0"))
+        org.junit.Assert.assertTrue(routeOutbounds.contains("rule-out-1"))
+        org.junit.Assert.assertTrue(routeOutbounds.contains("rule-out-2"))
+    }
+
+    @Test
+    fun testDomainRoutingRuleWithWireGuardCustomNode() {
+        val mockContext = Mockito.mock(Context::class.java)
+        Mockito.`when`(mockContext.cacheDir).thenReturn(File(System.getProperty("java.io.tmpdir") ?: "/tmp"))
+
+        val rules = listOf(
+            com.hambalapps.chameleon.data.DomainRoutingRule(
+                id = "r_wg",
+                name = "Gemini via WG",
+                enabled = true,
+                outboundType = "custom_node",
+                customNodeUri = "wireguard://qO3j6o2uM9Y2vW8xY1Z3a5b7c9d1e3f5g7h9i1j3k5l=@1.2.3.9:51820?public_key=bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=&address=10.0.0.2/32&mtu=1400#WG",
+                detourMode = "proxy",
+                domainPresets = listOf("gemini")
+            )
+        )
+        val settings = InjectorSettings(
+            bypassIran = true,
+            secureDns = "https://8.8.8.8/dns-query",
+            tunStack = "system",
+            enableFragment = false,
+            fragmentLength = "10-20",
+            fragmentInterval = "10",
+            enableMux = false,
+            bypassLan = true,
+            vpnMode = "standard",
+            domainRoutingRules = com.hambalapps.chameleon.data.serializeDomainRoutingRules(rules)
+        )
+        val mainLink = "vless://463e7702-e5e0-4ab4-a84c-392f4927ce77@1.2.3.4:443?security=tls&sni=example.com#Main"
+        val json = org.json.JSONObject(ConfigInjector.injectConfig(mockContext, mainLink, settings))
+        val endpoints = json.getJSONArray("endpoints")
+        var found = false
+        for (i in 0 until endpoints.length()) {
+            val ep = endpoints.getJSONObject(i)
+            if (ep.optString("tag") == "rule-out-0" && ep.optString("type") == "wireguard") {
+                found = true
+                org.junit.Assert.assertEquals("proxy", ep.optString("detour"))
+            }
+        }
+        org.junit.Assert.assertTrue("WireGuard custom node rule must migrate into endpoints as rule-out-0", found)
+    }
 }
 
