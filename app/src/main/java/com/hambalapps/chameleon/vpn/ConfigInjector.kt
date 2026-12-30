@@ -732,7 +732,7 @@ object ConfigInjector {
                     } else {
                         rawEndpoint.substringBeforeLast(":")
                     }.ifEmpty { "162.159.198.2" }
-                    val epPort = rawEndpoint.substringAfterLast(":").toIntOrNull() ?: 443
+                    val epPort = rawEndpoint.substringAfterLast(":").toIntOrNull()?.takeIf { it in 1..65535 } ?: 443
                     val sni = settings.masqueSni.ifEmpty { "chatgpt.com" }
                     val masqueOut = JSONObject().apply {
                         put("type", "masque")
@@ -1357,7 +1357,7 @@ object ConfigInjector {
             } else {
                 rawEndpoint.substringBeforeLast(":")
             }.ifEmpty { "162.159.198.2" }
-            val epPort = rawEndpoint.substringAfterLast(":").toIntOrNull() ?: 443
+            val epPort = rawEndpoint.substringAfterLast(":").toIntOrNull()?.takeIf { it in 1..65535 } ?: 443
             val sni = settings.masqueSni.ifEmpty { "chatgpt.com" }
 
             val masqueOutbound = JSONObject().apply {
@@ -2494,7 +2494,7 @@ object ConfigInjector {
                 val keepalive = queryParams["keep_alive_period"] ?: queryParams["udp_keepalive_period"] ?: "30s"
                 if (keepalive.isNotEmpty()) outbound.put("keep_alive_period", keepalive)
                 if (host.isNotEmpty()) outbound.put("server", host)
-                if (port > 0) outbound.put("server_port", port)
+                outbound.put("server_port", if (port in 1..65535) port else 443)
             } else if (scheme == "wireguard" || scheme == "awg" || scheme == "amneziawg") {
                 val isAmnezia = scheme == "awg" || scheme == "amneziawg"
                 val configText = queryParams["config"]?.let { tryBase64Decode(it) } ?: ""

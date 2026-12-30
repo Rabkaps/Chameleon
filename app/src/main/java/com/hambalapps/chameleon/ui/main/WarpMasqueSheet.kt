@@ -62,6 +62,7 @@ import com.hambalapps.chameleon.data.SettingsManager
 import com.hambalapps.chameleon.data.deserializeDomainRoutingRules
 import com.hambalapps.chameleon.data.serializeDomainRoutingRules
 import com.hambalapps.chameleon.vpn.ProxyNameResolver
+import com.hambalapps.chameleon.vpn.normalizeMasqueEndpoint
 import com.hambalapps.chameleon.vpn.registerMasqueAccount
 import com.hambalapps.chameleon.vpn.registerWarpAccount
 import kotlinx.coroutines.flow.first
@@ -145,7 +146,7 @@ fun WarpMasqueConfigSheet(
         vhttp: String,
         sni: String
     ) {
-        val ep = endpoint.ifEmpty { "162.159.198.2:443" }
+        val ep = normalizeMasqueEndpoint(endpoint)
         val encPriv = URLEncoder.encode(privKey, "UTF-8")
         val encPub = URLEncoder.encode(pubKey, "UTF-8")
         val encIp = URLEncoder.encode(ipv4.ifEmpty { "172.16.0.2" }, "UTF-8")
@@ -265,110 +266,105 @@ fun WarpMasqueConfigSheet(
                                         showRuleEditor = true
                                     }
                             ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = rule.name,
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = targetLabel,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = domainSummary,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        Switch(
-                                            checked = rule.enabled,
-                                            onCheckedChange = { checked ->
-                                                scope.launch {
-                                                    if (checked && rule.outboundType == "custom_node" && rule.customNodeUri.isBlank()) {
-                                                        editingRule = rule.copy(enabled = true)
-                                                        showRuleEditor = true
-                                                        Toast.makeText(context, "Pick a server for this rule first", Toast.LENGTH_SHORT).show()
-                                                        return@launch
-                                                    }
-                                                    if (checked && rule.outboundType == "warp_masque" &&
-                                                        (masquePrivateKey.isEmpty() || masquePublicKey.isEmpty())
-                                                    ) {
-                                                        isRegistering = true
-                                                        val creds = registerMasqueAccount()
-                                                        isRegistering = false
-                                                        if (creds == null) {
-                                                            Toast.makeText(context, "MASQUE registration failed", Toast.LENGTH_SHORT).show()
-                                                            return@launch
-                                                        }
-                                                        settingsManager.setMasqueCredentials(
-                                                            creds.privateKey,
-                                                            creds.publicKey,
-                                                            creds.ipv4,
-                                                            creds.ipv6,
-                                                            creds.endpoint
-                                                        )
-                                                    }
-                                                    if (checked && rule.outboundType == "warp_wg" &&
-                                                        (warpPrivateKey.isEmpty() || warpClientId.isEmpty())
-                                                    ) {
-                                                        isRegistering = true
-                                                        val creds = registerWarpAccount()
-                                                        isRegistering = false
-                                                        if (creds == null) {
-                                                            Toast.makeText(context, "WARP registration failed", Toast.LENGTH_SHORT).show()
-                                                            return@launch
-                                                        }
-                                                        settingsManager.setWarpCredentials(
-                                                            creds.privateKey,
-                                                            creds.publicKey,
-                                                            creds.ipAddress,
-                                                            creds.clientId
-                                                        )
-                                                    }
-                                                    val updated = rules.map {
-                                                        if (it.id == rule.id) it.copy(enabled = checked) else it
-                                                    }
-                                                    saveRules(updated)
-                                                }
-                                            }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = rule.name,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = targetLabel,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = domainSummary,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End
+                                    IconButton(
+                                        onClick = {
+                                            editingRule = rule
+                                            showRuleEditor = true
+                                        }
                                     ) {
-                                        IconButton(
-                                            onClick = {
-                                                editingRule = rule
-                                                showRuleEditor = true
-                                            }
-                                        ) {
-                                            Icon(Icons.Default.Edit, contentDescription = "Edit rule", modifier = Modifier.size(18.dp))
-                                        }
-                                        IconButton(
-                                            onClick = {
-                                                scope.launch {
-                                                    saveRules(rules.filter { it.id != rule.id })
-                                                }
-                                            }
-                                        ) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Delete rule", modifier = Modifier.size(18.dp))
-                                        }
+                                        Icon(Icons.Default.Edit, contentDescription = "Edit rule", modifier = Modifier.size(18.dp))
                                     }
+                                    IconButton(
+                                        onClick = {
+                                            scope.launch {
+                                                saveRules(rules.filter { it.id != rule.id })
+                                            }
+                                        }
+                                    ) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete rule", modifier = Modifier.size(18.dp))
+                                    }
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Switch(
+                                        checked = rule.enabled,
+                                        onCheckedChange = { checked ->
+                                            scope.launch {
+                                                if (checked && rule.outboundType == "custom_node" && rule.customNodeUri.isBlank()) {
+                                                    editingRule = rule.copy(enabled = true)
+                                                    showRuleEditor = true
+                                                    Toast.makeText(context, "Pick a server for this rule first", Toast.LENGTH_SHORT).show()
+                                                    return@launch
+                                                }
+                                                if (checked && rule.outboundType == "warp_masque" &&
+                                                    (masquePrivateKey.isEmpty() || masquePublicKey.isEmpty())
+                                                ) {
+                                                    isRegistering = true
+                                                    val creds = registerMasqueAccount()
+                                                    isRegistering = false
+                                                    if (creds == null) {
+                                                        Toast.makeText(context, "MASQUE registration failed", Toast.LENGTH_SHORT).show()
+                                                        return@launch
+                                                    }
+                                                    settingsManager.setMasqueCredentials(
+                                                        creds.privateKey,
+                                                        creds.publicKey,
+                                                        creds.ipv4,
+                                                        creds.ipv6,
+                                                        creds.endpoint
+                                                    )
+                                                }
+                                                if (checked && rule.outboundType == "warp_wg" &&
+                                                    (warpPrivateKey.isEmpty() || warpClientId.isEmpty())
+                                                ) {
+                                                    isRegistering = true
+                                                    val creds = registerWarpAccount()
+                                                    isRegistering = false
+                                                    if (creds == null) {
+                                                        Toast.makeText(context, "WARP registration failed", Toast.LENGTH_SHORT).show()
+                                                        return@launch
+                                                    }
+                                                    settingsManager.setWarpCredentials(
+                                                        creds.privateKey,
+                                                        creds.publicKey,
+                                                        creds.ipAddress,
+                                                        creds.clientId
+                                                    )
+                                                }
+                                                val updated = rules.map {
+                                                    if (it.id == rule.id) it.copy(enabled = checked) else it
+                                                }
+                                                saveRules(updated)
+                                            }
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -603,7 +599,7 @@ fun WarpMasqueConfigSheet(
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
                     text = if (masquePrivateKey.isNotEmpty() && masquePublicKey.isNotEmpty()) {
-                        "MASQUE account ready: ${masqueIpv4.ifEmpty { "172.16.0.2" }} @ $masqueEndpoint"
+                        "MASQUE account ready: ${masqueIpv4.ifEmpty { "172.16.0.2" }} @ ${normalizeMasqueEndpoint(masqueEndpoint)}"
                     } else {
                         "No MASQUE account registered yet"
                     },

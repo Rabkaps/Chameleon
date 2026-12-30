@@ -31,6 +31,27 @@ data class MasqueCredentials(
     val endpoint: String      // e.g. "162.159.198.2:443"
 )
 
+fun normalizeMasqueEndpoint(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return "162.159.198.2:443"
+    val host: String
+    val port: Int?
+    if (trimmed.startsWith("[")) {
+        host = trimmed.substringAfter("[").substringBefore("]").ifEmpty { "162.159.198.2" }
+        val after = trimmed.substringAfter("]", "")
+        port = if (after.startsWith(":")) after.substring(1).toIntOrNull() else null
+        val finalPort = if (port != null && port in 1..65535) port else 443
+        return "[$host]:$finalPort"
+    } else if (trimmed.contains(":")) {
+        host = trimmed.substringBeforeLast(":").ifEmpty { "162.159.198.2" }
+        port = trimmed.substringAfterLast(":").toIntOrNull()
+        val finalPort = if (port != null && port in 1..65535) port else 443
+        return "$host:$finalPort"
+    } else {
+        return "$trimmed:443"
+    }
+}
+
 private fun bigIntToFixed32(value: BigInteger): ByteArray {
     val raw = value.toByteArray()
     val out = ByteArray(32)
@@ -174,7 +195,8 @@ suspend fun registerMasqueAccount(): MasqueCredentials? = withContext(Dispatcher
         }
 
         val endpointObj = peer.optJSONObject("endpoint")
-        val endpoint = endpointObj?.optString("v4", "")?.takeIf { it.isNotEmpty() } ?: "162.159.198.2:443"
+        val rawEndpoint = endpointObj?.optString("v4", "") ?: ""
+        val endpoint = normalizeMasqueEndpoint(rawEndpoint)
 
         val addresses = config.optJSONObject("interface")?.optJSONObject("addresses")
         val ipv4 = addresses?.optString("v4", "")?.substringBefore("/")?.takeIf { it.isNotEmpty() } ?: "172.16.0.2"
