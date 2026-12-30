@@ -68,6 +68,9 @@ import com.hambalapps.chameleon.data.deserializeCamouflageSettings
 import com.hambalapps.chameleon.data.serializeCamouflageSettings
 import com.hambalapps.chameleon.vpn.VpnServiceWrapper
 import com.hambalapps.chameleon.vpn.ConfigInjector
+import com.hambalapps.chameleon.update.AppUpdater
+import com.hambalapps.chameleon.update.UpdateInfo
+import com.hambalapps.chameleon.update.UpdateState
 import com.hambalapps.chameleon.vpn.measurePingDelay
 import com.hambalapps.chameleon.vpn.getHostAndPortFromLink
 import com.hambalapps.chameleon.vpn.getNodeConnectionInfo
@@ -566,73 +569,125 @@ fun MainScreen(
     val vpnState by VpnServiceWrapper.vpnState.collectAsStateWithLifecycle()
     val sessionDownBytesState = VpnServiceWrapper.sessionDownBytes.collectAsStateWithLifecycle()
     val sessionUpBytesState = VpnServiceWrapper.sessionUpBytes.collectAsStateWithLifecycle()
-    var appVersion by remember { mutableStateOf("v1.8") }
-    var isCheckingUpdates by remember { mutableStateOf(false) }
-    var showUpdateDialog by remember { mutableStateOf(false) }
-    var updateDialogTitle by remember { mutableStateOf("") }
-    var updateDialogMessage by remember { mutableStateOf("") }
-    var updateLatestUrl by remember { mutableStateOf("") }
+    var appVersion by remember { mutableStateOf("v1.10.0") }
+    var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
+    var showUpdateSheet by remember { mutableStateOf(false) }
+    var updateDownloadJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
-    fun checkForUpdates() {
-        if (isCheckingUpdates) return
-        isCheckingUpdates = true
+    fun openExternalUrl(url: String) {
+        try {
+            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+            context.startActivity(intent)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun triggerUpdateCheck(manual: Boolean) {
+        if (updateState is UpdateState.Checking ||
+            updateState is UpdateState.Downloading ||
+            updateState is UpdateState.Verifying
+        ) {
+            if (manual) showUpdateSheet = true
+            return
+        }
+        updateState = UpdateState.Checking
+        if (manual) showUpdateSheet = true
         scope.launch {
-            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                try {
-                    val url = java.net.URL("https://api.github.com/repos/Rabkaps/Chameleon/releases/latest")
-                    val conn = url.openConnection() as java.net.HttpURLConnection
-                    conn.requestMethod = "GET"
-                    conn.setRequestProperty("User-Agent", "Chameleon-App")
-                    conn.connectTimeout = 8000
-                    conn.readTimeout = 8000
-                    
-                    if (conn.responseCode == 200) {
-                        val responseText = conn.inputStream.bufferedReader().use { it.readText() }
-                        val json = org.json.JSONObject(responseText)
-                        val latestTag = json.getString("tag_name").trim()
-                        val latestClean = latestTag.removePrefix("v").trim()
-                        val currentClean = appVersion.removePrefix("v").trim()
-                        
-                        if (latestClean != currentClean) {
-                            val body = json.optString("body", "")
-                            Result.success(Pair(latestTag, body))
-                        } else {
-                            Result.success(Pair(latestTag, null))
-                        }
-                    } else {
-                        Result.failure(Exception("HTTP error: ${conn.responseCode}"))
-                    }
-                } catch (e: Exception) {
-                    Result.failure(e)
-                }
-            }
-            
-            isCheckingUpdates = false
+            val result = AppUpdater.checkForUpdate(
+                currentVersion = appVersion,
+                isSpecial = Config.IS_SPECIAL
+            )
+            settingsManager.setLastUpdateCheckTime(System.currentTimeMillis())
             result.fold(
-                onSuccess = { (latestTag, releaseNotes) ->
-                    if (releaseNotes != null) {
-                        updateDialogTitle = "Update Available"
-                        updateDialogMessage = "A new version of Chameleon ($latestTag) is available.\n\n" +
-                                "Change Log:\n${releaseNotes.take(300)}${if (releaseNotes.length > 300) "..." else ""}"
-                        updateLatestUrl = "https://github.com/Rabkaps/Chameleon/releases/tag/$latestTag"
+                onSuccess = { info ->
+                    if (info != null) {
+                        if (manual || info.tagName != settings.skippedUpdateVersion) {
+                            updateState = UpdateState.Available(info)
+                            showUpdateSheet = true
+                        } else {
+                            updateState = UpdateState.Idle
+                        }
+                    } else if (manual) {
+                        updateState = UpdateState.UpToDate(appVersion)
+                        showUpdateSheet = true
                     } else {
-                        updateDialogTitle = "Up to Date"
-                        updateDialogMessage = "You are running the latest version of Chameleon ($appVersion)."
-                        updateLatestUrl = ""
+                        updateState = UpdateState.Idle
                     }
-                    showUpdateDialog = true
                 },
                 onFailure = { error ->
-                    updateDialogTitle = "Check Failed"
-                    updateDialogMessage = "Unable to check for updates. Please verify your internet connection.\n\nError: ${error.localizedMessage}"
-                    updateLatestUrl = ""
-                    showUpdateDialog = true
+                    if (manual) {
+                        updateState = UpdateState.Error(
+                            message = "Unable to check for updates. Please verify your internet connection.\n\nError: ${error.localizedMessage ?: "Unknown error"}",
+                            fallbackUrl = AppUpdater.RELEASES_PAGE_URL
+                        )
+                        showUpdateSheet = true
+                    } else {
+                        updateState = UpdateState.Idle
+                    }
                 }
             )
         }
     }
+
+    fun installDownloadedUpdate(info: UpdateInfo, apkFile: java.io.File) {
+        if (!AppUpdater.canInstallPackages(context)) {
+            updateState = UpdateState.NeedsInstallPermission(info, apkFile)
+            showUpdateSheet = true
+            return
+        }
+        val launched = AppUpdater.launchApkInstaller(context, apkFile)
+        if (!launched) {
+            updateState = UpdateState.Error(
+                message = "Could not launch the system installer. You can download the APK directly from GitHub.",
+                fallbackUrl = info.htmlUrl
+            )
+        } else {
+            updateState = UpdateState.ReadyToInstall(info, apkFile)
+        }
+    }
+
+    fun startUpdateDownload(info: UpdateInfo) {
+        updateDownloadJob?.cancel()
+        val total = info.matchedAsset?.sizeBytes ?: -1L
+        updateState = UpdateState.Downloading(info, 0L, total)
+        showUpdateSheet = true
+        updateDownloadJob = scope.launch {
+            val result = AppUpdater.downloadAndVerifyApk(
+                context = context,
+                info = info,
+                onProgress = { downloaded, totalBytes ->
+                    scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                        if (updateState is UpdateState.Downloading) {
+                            updateState = UpdateState.Downloading(info, downloaded, totalBytes)
+                        }
+                    }
+                },
+                onVerifying = {
+                    scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                        updateState = UpdateState.Verifying(info)
+                    }
+                }
+            )
+            result.fold(
+                onSuccess = { apkFile ->
+                    installDownloadedUpdate(info, apkFile)
+                },
+                onFailure = { error ->
+                    if (error !is kotlinx.coroutines.CancellationException) {
+                        updateState = UpdateState.Error(
+                            message = error.localizedMessage ?: "Failed to download update.",
+                            fallbackUrl = info.htmlUrl
+                        )
+                    }
+                }
+            )
+        }
+    }
+
     LaunchedEffect(Unit) {
+        var resolvedVersion = appVersion
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            AppUpdater.cleanupCachedApks(context)
             try {
                 val pInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     context.packageManager.getPackageInfo(context.packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0))
@@ -640,13 +695,15 @@ fun MainScreen(
                     @Suppress("DEPRECATION")
                     context.packageManager.getPackageInfo(context.packageName, 0)
                 }
-                val version = "v${pInfo.versionName ?: "1.8.6"}"
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    appVersion = version
-                }
-            } catch (e: Exception) {
+                resolvedVersion = "v${pInfo.versionName ?: "1.10.0"}"
+            } catch (_: Exception) {
                 // Ignore
             }
+        }
+        appVersion = resolvedVersion
+        val now = System.currentTimeMillis()
+        if (settings.autoCheckUpdates && now - settings.lastUpdateCheckTime >= AppUpdater.AUTO_CHECK_INTERVAL_MS) {
+            triggerUpdateCheck(manual = false)
         }
     }
 
@@ -1217,7 +1274,7 @@ fun MainScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedButton(
-                            onClick = { checkForUpdates() },
+                            onClick = { triggerUpdateCheck(manual = true) },
                             modifier = Modifier.weight(1f),
                             shape = CircleShape,
                             colors = ButtonDefaults.outlinedButtonColors(
@@ -1226,7 +1283,7 @@ fun MainScreen(
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                         ) {
-                            if (isCheckingUpdates) {
+                            if (updateState is UpdateState.Checking) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
@@ -1283,42 +1340,6 @@ fun MainScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         fontWeight = FontWeight.Bold
                     )
-
-                    if (showUpdateDialog) {
-                        AlertDialog(
-                            onDismissRequest = { showUpdateDialog = false },
-                            title = { Text(text = updateDialogTitle, fontWeight = FontWeight.Bold) },
-                            text = { Text(text = updateDialogMessage) },
-                            confirmButton = {
-                                if (updateLatestUrl.isNotEmpty()) {
-                                    Button(
-                                        onClick = {
-                                            showUpdateDialog = false
-                                            try {
-                                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(updateLatestUrl))
-                                                context.startActivity(intent)
-                                            } catch (e: Exception) {}
-                                        }
-                                    ) {
-                                        Text("Download")
-                                    }
-                                } else {
-                                    Button(onClick = { showUpdateDialog = false }) {
-                                        Text("OK")
-                                    }
-                                }
-                            },
-                            dismissButton = {
-                                if (updateLatestUrl.isNotEmpty()) {
-                                    TextButton(onClick = { showUpdateDialog = false }) {
-                                        Text("Cancel")
-                                    }
-                                }
-                            },
-                            shape = ExpressiveCardShape,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                        )
-                    }
                     Spacer(modifier = Modifier.height(24.dp))
                 }
             }
@@ -5551,7 +5572,7 @@ fun MainScreen(
                             ) {
                                 Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
-                                        text = "Expressive Box $appVersion",
+                                        text = "Chameleon $appVersion",
                                         fontWeight = FontWeight.Bold,
                                         style = MaterialTheme.typography.bodyMedium
                                     )
@@ -5561,6 +5582,56 @@ fun MainScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Auto-check for updates",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = "Check GitHub Releases once every 24h",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Switch(
+                                            checked = settings.autoCheckUpdates,
+                                            onCheckedChange = { enabled ->
+                                                scope.launch { settingsManager.setAutoCheckUpdates(enabled) }
+                                            }
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    OutlinedButton(
+                                        onClick = { triggerUpdateCheck(manual = true) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = CircleShape
+                                    ) {
+                                        if (updateState is UpdateState.Checking) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Checking...")
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Default.SystemUpdate,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Check for Updates")
+                                        }
+                                    }
                                 }
                             }
                             Spacer(modifier = Modifier.height(110.dp))
@@ -5831,6 +5902,35 @@ fun MainScreen(
             vpnState = vpnState,
             onDismiss = { showWarpMasqueSheet = false },
             onReloadVpn = { startVpnService(context) }
+        )
+    }
+
+    if (showUpdateSheet) {
+        UpdateBottomSheet(
+            state = updateState,
+            currentVersion = appVersion,
+            onDismiss = {
+                showUpdateSheet = false
+                if (updateState is UpdateState.UpToDate || updateState is UpdateState.Error) {
+                    updateState = UpdateState.Idle
+                }
+            },
+            onDownload = { info -> startUpdateDownload(info) },
+            onCancelDownload = {
+                updateDownloadJob?.cancel()
+                updateDownloadJob = null
+                updateState = UpdateState.Idle
+                showUpdateSheet = false
+            },
+            onInstall = { info, apkFile -> installDownloadedUpdate(info, apkFile) },
+            onGrantPermission = { AppUpdater.openInstallPermissionSettings(context) },
+            onSkipVersion = { tag ->
+                scope.launch { settingsManager.setSkippedUpdateVersion(tag) }
+                showUpdateSheet = false
+                updateState = UpdateState.Idle
+            },
+            onRetry = { triggerUpdateCheck(manual = true) },
+            onOpenUrl = { url -> openExternalUrl(url) }
         )
     }
 

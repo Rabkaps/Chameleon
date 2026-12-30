@@ -55,6 +55,7 @@ jobs:
             cp "$f" "$name"
           fi
         done
+        sha256sum Chameleon-standard-*.apk > SHA256SUMS.txt
 
     - name: Upload Chameleon Arm64 APK Artifact
       uses: actions/upload-artifact@v4
@@ -75,6 +76,7 @@ jobs:
       with:
         files: |
           Chameleon-standard-*.apk
+          SHA256SUMS.txt
         name: Chameleon ${{ github.ref_name }}
         body_path: .github/release_notes.md
         draft: false

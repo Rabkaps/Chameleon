@@ -86,6 +86,9 @@ class SettingsManager(private val context: Context) {
         val APP_ICON = stringPreferencesKey("app_icon")
         val IP_VERSION = stringPreferencesKey("ip_version")
         val BLOCK_QUIC = booleanPreferencesKey("block_quic")
+        val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val LAST_UPDATE_CHECK_TIME = longPreferencesKey("last_update_check_time")
+        val SKIPPED_UPDATE_VERSION = stringPreferencesKey("skipped_update_version")
         
         private val defaultThemeKey = if (Config.IS_SPECIAL) "cherry_blossom" else "dynamic"
 
@@ -156,7 +159,10 @@ class SettingsManager(private val context: Context) {
             globalCamouflageTimeout = "600",
             globalCamouflagePinnedIp = "",
             favoriteServers = emptySet(),
-            ipVersion = "ipv4_only"
+            ipVersion = "ipv4_only",
+            autoCheckUpdates = true,
+            lastUpdateCheckTime = 0L,
+            skippedUpdateVersion = ""
         )
     }
 
@@ -243,7 +249,10 @@ class SettingsManager(private val context: Context) {
             rootMode = prefs[ROOT_MODE] ?: false,
             favoriteServers = prefs[FAVORITE_SERVERS] ?: emptySet(),
             ipVersion = prefs[IP_VERSION] ?: "ipv4_only",
-            blockQuic = prefs[BLOCK_QUIC] ?: false
+            blockQuic = prefs[BLOCK_QUIC] ?: false,
+            autoCheckUpdates = prefs[AUTO_CHECK_UPDATES] ?: true,
+            lastUpdateCheckTime = prefs[LAST_UPDATE_CHECK_TIME] ?: 0L,
+            skippedUpdateVersion = prefs[SKIPPED_UPDATE_VERSION] ?: ""
         )
     }.flowOn(Dispatchers.Default).distinctUntilChanged()
 
@@ -453,6 +462,9 @@ class SettingsManager(private val context: Context) {
     suspend fun setGlobalCamouflageTimeout(value: String) { context.dataStore.edit { it[GLOBAL_CAMOUFLAGE_TIMEOUT] = value } }
     suspend fun setGlobalCamouflagePinnedIp(value: String) { context.dataStore.edit { it[GLOBAL_CAMOUFLAGE_PINNED_IP] = value } }
     suspend fun setGlobalCamouflageCleanPool(value: String) { context.dataStore.edit { it[GLOBAL_CAMOUFLAGE_CLEAN_POOL] = value } }
+    suspend fun setAutoCheckUpdates(value: Boolean) { context.dataStore.edit { it[AUTO_CHECK_UPDATES] = value } }
+    suspend fun setLastUpdateCheckTime(value: Long) { context.dataStore.edit { it[LAST_UPDATE_CHECK_TIME] = value } }
+    suspend fun setSkippedUpdateVersion(value: String) { context.dataStore.edit { it[SKIPPED_UPDATE_VERSION] = value } }
 
     val autoConnectSubs: Flow<Set<String>> = context.dataStore.data.map { it[AUTO_CONNECT_SUBS] ?: emptySet() }.distinctUntilChanged()
 
@@ -536,7 +548,10 @@ data class UserSettings(
     val rootMode: Boolean,
     val favoriteServers: Set<String>,
     val ipVersion: String = "ipv4_only",
-    val blockQuic: Boolean = false
+    val blockQuic: Boolean = false,
+    val autoCheckUpdates: Boolean = true,
+    val lastUpdateCheckTime: Long = 0L,
+    val skippedUpdateVersion: String = ""
 )
 
 data class Subscription(
