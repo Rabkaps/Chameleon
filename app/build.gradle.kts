@@ -15,8 +15,8 @@ android {
         applicationId = "com.hambalapps.chameleon"
         minSdk = 23
         targetSdk = 36
-        versionCode = 199
-        versionName = "1.9.1"
+        versionCode = 200
+        versionName = "1.10.0"
     }
 
     testOptions {
