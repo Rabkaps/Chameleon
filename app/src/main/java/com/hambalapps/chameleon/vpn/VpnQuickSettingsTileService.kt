@@ -78,33 +78,44 @@ class VpnQuickSettingsTileService : TileService() {
         if (currentState == "CONNECTED" || currentState == "CONNECTING") {
             stopVpnService()
         } else {
-            // Check VPN permission first
+            // Check VPN permission first (skip when Root Mode is enabled)
             if (VpnService.prepare(this) != null) {
-                // Open App to grant permission
-                val intent = Intent(this, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                }
-                if (isLocked) {
-                    unlockAndRun {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                            val pendingIntent = PendingIntent.getActivity(
-                                this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-                            )
-                            startActivityAndCollapse(pendingIntent)
-                        } else {
-                            @Suppress("DEPRECATION")
-                            startActivityAndCollapse(intent)
-                        }
+                serviceScope.launch {
+                    val isRootMode = try {
+                        SettingsManager(applicationContext).rootMode.first()
+                    } catch (_: Exception) {
+                        false
                     }
-                } else {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        val pendingIntent = PendingIntent.getActivity(
-                            this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-                        )
-                        startActivityAndCollapse(pendingIntent)
+                    if (isRootMode) {
+                        startVpnService()
                     } else {
-                        @Suppress("DEPRECATION")
-                        startActivityAndCollapse(intent)
+                        // Open App to grant permission
+                        val intent = Intent(this@VpnQuickSettingsTileService, MainActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        }
+                        if (isLocked) {
+                            unlockAndRun {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                                    val pendingIntent = PendingIntent.getActivity(
+                                        this@VpnQuickSettingsTileService, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                                    )
+                                    startActivityAndCollapse(pendingIntent)
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    startActivityAndCollapse(intent)
+                                }
+                            }
+                        } else {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                                val pendingIntent = PendingIntent.getActivity(
+                                    this@VpnQuickSettingsTileService, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                                )
+                                startActivityAndCollapse(pendingIntent)
+                            } else {
+                                @Suppress("DEPRECATION")
+                                startActivityAndCollapse(intent)
+                            }
+                        }
                     }
                 }
             } else {

@@ -33,6 +33,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.io.File
@@ -74,9 +75,14 @@ class MainActivity : ComponentActivity() {
     com.hambalapps.chameleon.vpn.CensorshipDiagnostics.init(applicationContext)
 
     val action = intent?.action
-    if (action == "com.hambalapps.chameleon.ACTION_SHORTCUT_CONNECT" || 
-        action == "com.hambalapps.chameleon.ACTION_SHORTCUT_DISCONNECT") {
-      if (android.net.VpnService.prepare(applicationContext) != null) {
+    if (action == "com.hambalapps.chameleon.ACTION_SHORTCUT_DISCONNECT") {
+      handleShortcutAction(action)
+      finish()
+      return
+    }
+    if (action == "com.hambalapps.chameleon.ACTION_SHORTCUT_CONNECT") {
+      val isRootMode = runBlocking { SettingsManager(applicationContext).rootMode.first() }
+      if (!isRootMode && android.net.VpnService.prepare(applicationContext) != null) {
         Toast.makeText(applicationContext, "Please open the app to grant VPN permission", Toast.LENGTH_LONG).show()
       } else {
         handleShortcutAction(action)
@@ -133,9 +139,12 @@ class MainActivity : ComponentActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     val action = intent.action
-    if (action == "com.hambalapps.chameleon.ACTION_SHORTCUT_CONNECT" || 
-        action == "com.hambalapps.chameleon.ACTION_SHORTCUT_DISCONNECT") {
-      if (android.net.VpnService.prepare(applicationContext) != null) {
+    if (action == "com.hambalapps.chameleon.ACTION_SHORTCUT_DISCONNECT") {
+      handleShortcutAction(action)
+      finish()
+    } else if (action == "com.hambalapps.chameleon.ACTION_SHORTCUT_CONNECT") {
+      val isRootMode = runBlocking { SettingsManager(applicationContext).rootMode.first() }
+      if (!isRootMode && android.net.VpnService.prepare(applicationContext) != null) {
         Toast.makeText(applicationContext, "Please open the app to grant VPN permission", Toast.LENGTH_LONG).show()
       } else {
         handleShortcutAction(action)

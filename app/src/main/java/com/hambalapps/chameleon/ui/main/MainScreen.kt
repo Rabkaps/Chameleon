@@ -83,6 +83,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlin.math.cos
@@ -1500,7 +1501,7 @@ fun MainScreen(
                             Spacer(modifier = Modifier.height(16.dp))
 
                             val onNavigateToCdnFrontingLambda = remember(onItemClick) { { onItemClick(CdnFronting) } }
-                            val onConnectToggleLambda = remember(vpnState, activeProfile, context, vpnPermissionLauncher) {
+                            val onConnectToggleLambda = remember(vpnState, activeProfile, rootMode, context, vpnPermissionLauncher) {
                                 {
                                     if (vpnState == "CONNECTED") {
                                         stopVpnService(context)
@@ -1511,6 +1512,8 @@ fun MainScreen(
                                                 context.getString(R.string.notif_no_node),
                                                 android.widget.Toast.LENGTH_SHORT
                                             ).show()
+                                        } else if (rootMode) {
+                                            startVpnService(context)
                                         } else {
                                             val intent = VpnService.prepare(context)
                                             if (intent != null) {
@@ -4064,22 +4067,35 @@ fun MainScreen(
                                                     }
                                                     Switch(checked = rootMode, onCheckedChange = { checked ->
                                                         if (checked) {
-                                                            val hasRoot = try {
-                                                                val process = Runtime.getRuntime().exec("su")
-                                                                val os = process.outputStream.bufferedWriter()
-                                                                os.write("exit\n")
-                                                                os.flush()
-                                                                process.waitFor() == 0
-                                                            } catch (e: Exception) {
-                                                                false
-                                                            }
-                                                            if (hasRoot) {
-                                                                scope.launch {
+                                                            scope.launch {
+                                                                val hasRoot = withContext(Dispatchers.IO) {
+                                                                    try {
+                                                                        val process = ProcessBuilder("su").redirectErrorStream(true).start()
+                                                                        process.outputStream.bufferedWriter().use { os ->
+                                                                            os.write("exit\n")
+                                                                            os.flush()
+                                                                        }
+                                                                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                                                                            val finished = process.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)
+                                                                            if (!finished) {
+                                                                                process.destroyForcibly()
+                                                                                false
+                                                                            } else {
+                                                                                process.exitValue() == 0
+                                                                            }
+                                                                        } else {
+                                                                            process.waitFor() == 0
+                                                                        }
+                                                                    } catch (e: Exception) {
+                                                                        false
+                                                                    }
+                                                                }
+                                                                if (hasRoot) {
                                                                     settingsManager.setRootMode(true)
                                                                     if (vpnState == "CONNECTED") startVpnService(context)
+                                                                } else {
+                                                                    android.widget.Toast.makeText(context, "Root access not available or denied", android.widget.Toast.LENGTH_SHORT).show()
                                                                 }
-                                                            } else {
-                                                                android.widget.Toast.makeText(context, "Root access not available or denied", android.widget.Toast.LENGTH_SHORT).show()
                                                             }
                                                         } else {
                                                             scope.launch {

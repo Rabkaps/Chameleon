@@ -400,19 +400,50 @@ object ConfigInjector {
         }
     }
 
+    fun getRootRedirectPort(shareVpnPort: String): Int {
+        val sharePort = shareVpnPort.toIntOrNull() ?: 10808
+        return if (sharePort == 10809) 10810 else 10809
+    }
+
+    fun getRootDnsPort(shareVpnPort: String): Int {
+        val sharePort = shareVpnPort.toIntOrNull() ?: 10808
+        return if (sharePort == 10853) 10854 else 10853
+    }
+
     private fun injectTunInbound(config: JSONObject, settings: InjectorSettings) {
-        if (settings.rootMode) {
-            return
-        }
         val inbounds = config.optJSONArray("inbounds") ?: JSONArray().also { config.put("inbounds", it) }
-        
-        // Remove existing TUN inbounds if any
+
+        // Remove existing TUN, redirect, and DNS inbounds if any
         val newInbounds = JSONArray()
         for (i in 0 until inbounds.length()) {
             val inbound = inbounds.optJSONObject(i) ?: continue
-            if (inbound.optString("type") != "tun") {
+            val type = inbound.optString("type")
+            val tag = inbound.optString("tag")
+            if (type != "tun" && type != "redirect" && tag != "dns-in") {
                 newInbounds.put(inbound)
             }
+        }
+
+        if (settings.rootMode) {
+            val redirectInbound = JSONObject().apply {
+                put("type", "redirect")
+                put("tag", "redirect-in")
+                put("listen", "127.0.0.1")
+                put("listen_port", getRootRedirectPort(settings.shareVpnPort))
+            }
+            val dnsInbound = JSONObject().apply {
+                put("type", "direct")
+                put("tag", "dns-in")
+                put("listen", "127.0.0.1")
+                put("listen_port", getRootDnsPort(settings.shareVpnPort))
+                put("network", "udp")
+                put("override_address", "1.1.1.1")
+                put("override_port", 53)
+            }
+            newInbounds.put(redirectInbound)
+            newInbounds.put(dnsInbound)
+            config.put("inbounds", newInbounds)
+            return
         }
 
         val tunAddresses = mutableListOf("172.19.0.1/30")
@@ -446,12 +477,12 @@ object ConfigInjector {
             }
         }
         
-        if (settings.shareVpnLan || settings.rootMode) {
+        if (settings.shareVpnLan) {
             val portVal = settings.shareVpnPort.toIntOrNull() ?: 10808
             val mixedInbound = JSONObject().apply {
                 put("type", "mixed")
                 put("tag", "mixed-in")
-                put("listen", if (settings.shareVpnLan) "0.0.0.0" else "127.0.0.1")
+                put("listen", "0.0.0.0")
                 put("listen_port", portVal)
             }
             newInbounds.put(mixedInbound)
@@ -951,11 +982,19 @@ object ConfigInjector {
 
         // 2. DNS Hijack Rule (must target inbound interfaces only, to prevent hijacking internal outbound DNS client traffic)
         val dnsRule = JSONObject().apply {
-            put("inbound", JSONArray(listOf("tun-in", "mixed-in", "socks-in", "http-in")))
+            put("inbound", JSONArray(listOf("tun-in", "mixed-in", "socks-in", "http-in", "redirect-in", "dns-in")))
             put("protocol", "dns")
             put("action", "hijack-dns")
         }
         newRules.put(dnsRule)
+
+        if (settings.rootMode) {
+            val rootDnsHijackRule = JSONObject().apply {
+                put("inbound", JSONArray(listOf("dns-in")))
+                put("action", "hijack-dns")
+            }
+            newRules.put(rootDnsHijackRule)
+        }
 
         // Route AntiZapret fake IP range directly to the proxy (preventing LAN bypass conflicts)
         if (isAntiZapret) {

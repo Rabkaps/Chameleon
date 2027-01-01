@@ -754,13 +754,11 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
                 rootModeVal = settingsManager.rootMode.first()
 
                 if (!rootModeVal) {
-                    log("Standard Mode active. Ensuring any previous transparent proxy rules are cleared...")
-                    val cleanupCommands = listOf(
-                        "iptables -t nat -D OUTPUT -p tcp -j EXPRESSIVEBOX 2>/dev/null || true",
-                        "iptables -t nat -F EXPRESSIVEBOX 2>/dev/null || true",
-                        "iptables -t nat -X EXPRESSIVEBOX 2>/dev/null || true"
-                    )
-                    runRootCommands(cleanupCommands)
+                    if (hasAppliedRootRules()) {
+                        log("Standard Mode active. Clearing previous transparent proxy rules...")
+                        runRootCommands(buildRootCleanupCommands())
+                        setAppliedRootRules(false)
+                    }
                 }
 
                 val injectorSettings = InjectorSettings(
@@ -891,34 +889,21 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
                     }
                 }
 
-                _vpnState.value = "CONNECTED"
-                log("VPN Connected successfully.")
                 if (rootModeVal) {
                     log("Root Mode is enabled. Configuring transparent proxy iptables rules...")
-                    val portVal = shareVpnPortVal.toIntOrNull() ?: 10808
-                    val myUid = android.os.Process.myUid()
-                    val commands = listOf(
-                        "iptables -t nat -F EXPRESSIVEBOX 2>/dev/null || true",
-                        "iptables -t nat -X EXPRESSIVEBOX 2>/dev/null || true",
-                        "iptables -t nat -N EXPRESSIVEBOX",
-                        "iptables -t nat -A EXPRESSIVEBOX -d 0.0.0.0/8 -j RETURN",
-                        "iptables -t nat -A EXPRESSIVEBOX -d 10.0.0.0/8 -j RETURN",
-                        "iptables -t nat -A EXPRESSIVEBOX -d 127.0.0.0/8 -j RETURN",
-                        "iptables -t nat -A EXPRESSIVEBOX -d 169.254.0.0/16 -j RETURN",
-                        "iptables -t nat -A EXPRESSIVEBOX -d 172.16.0.0/12 -j RETURN",
-                        "iptables -t nat -A EXPRESSIVEBOX -d 192.168.0.0/16 -j RETURN",
-                        "iptables -t nat -A EXPRESSIVEBOX -m owner --uid-owner $myUid -j RETURN",
-                        "iptables -t nat -A EXPRESSIVEBOX -p tcp -j REDIRECT --to-ports $portVal",
-                        "iptables -t nat -D OUTPUT -p tcp -j EXPRESSIVEBOX 2>/dev/null || true",
-                        "iptables -t nat -A OUTPUT -p tcp -j EXPRESSIVEBOX"
-                    )
-                    val success = runRootCommands(commands)
+                    val redirectPort = ConfigInjector.getRootRedirectPort(shareVpnPortVal)
+                    val dnsPort = ConfigInjector.getRootDnsPort(shareVpnPortVal)
+                    val success = applyRootIptablesRules(redirectPort, dnsPort, bypassLanVal)
                     if (success) {
+                        setAppliedRootRules(true)
                         log("Transparent proxy iptables rules applied successfully.")
                     } else {
-                        log("Failed to apply transparent proxy iptables rules.")
+                        throw IllegalStateException("Failed to apply transparent proxy iptables rules (root access denied or iptables error)")
                     }
                 }
+
+                _vpnState.value = "CONNECTED"
+                log("VPN Connected successfully.")
             } catch (e: Throwable) {
                 log("Failed to start VPN: ${e.message}")
                 e.printStackTrace()
@@ -960,7 +945,13 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
                 commandServer = null
                 
                 closeTunFd()
-                
+
+                if (rootModeVal || hasAppliedRootRules()) {
+                    log("Cleaning up transparent proxy iptables rules before reconnect...")
+                    runRootCommands(buildRootCleanupCommands())
+                    setAppliedRootRules(false)
+                }
+
                 stopLogReader()
                 lastSentPhysicalName = null
                 lastSentPhysicalIndex = -1
@@ -1009,14 +1000,10 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
                     
                     closeTunFd()
 
-                    if (rootModeVal) {
+                    if (rootModeVal || hasAppliedRootRules()) {
                         log("Root Mode is enabled. Cleaning up transparent proxy iptables rules...")
-                        val commands = listOf(
-                            "iptables -t nat -D OUTPUT -p tcp -j EXPRESSIVEBOX 2>/dev/null || true",
-                            "iptables -t nat -F EXPRESSIVEBOX 2>/dev/null || true",
-                            "iptables -t nat -X EXPRESSIVEBOX 2>/dev/null || true"
-                        )
-                        val success = runRootCommands(commands)
+                        val success = runRootCommands(buildRootCleanupCommands())
+                        setAppliedRootRules(false)
                         if (success) {
                             log("Transparent proxy iptables rules cleared successfully.")
                         } else {
@@ -1050,13 +1037,9 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
     override fun onDestroy() {
         CensorshipDiagnostics.setSocketProtector(null)
         updateWakeLock("DISCONNECTED")
-        if (rootModeVal) {
-            val commands = listOf(
-                "iptables -t nat -D OUTPUT -p tcp -j EXPRESSIVEBOX 2>/dev/null || true",
-                "iptables -t nat -F EXPRESSIVEBOX 2>/dev/null || true",
-                "iptables -t nat -X EXPRESSIVEBOX 2>/dev/null || true"
-            )
-            runRootCommands(commands)
+        if (rootModeVal || hasAppliedRootRules()) {
+            runRootCommands(buildRootCleanupCommands())
+            setAppliedRootRules(false)
         }
         unregisterDefaultNetworkCallback()
         super.onDestroy()
@@ -1314,6 +1297,7 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
     }
 
     override fun autoDetectInterfaceControl(fd: Int) {
+        if (rootModeVal) return
         val success = protect(fd)
         if (!success) {
             log("Failed to protect socket FD: $fd")
@@ -1757,28 +1741,199 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
         }
     }
 
+    private fun hasAppliedRootRules(): Boolean {
+        return applicationContext.getSharedPreferences("root_mode_state", android.content.Context.MODE_PRIVATE)
+            .getBoolean("rules_applied", false)
+    }
+
+    private fun setAppliedRootRules(applied: Boolean) {
+        applicationContext.getSharedPreferences("root_mode_state", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("rules_applied", applied)
+            .apply()
+    }
+
+    private fun buildRootCleanupCommands(): List<String> {
+        return listOf(
+            "iptables -w 1 -L >/dev/null 2>&1 && IPT=\"iptables -w 2\" || IPT=\"iptables\"",
+            "ip6tables -w 1 -L >/dev/null 2>&1 && IP6T=\"ip6tables -w 2\" || IP6T=\"ip6tables\"",
+            "while \$IPT -t nat -D OUTPUT -j EXPRESSIVEBOX 2>/dev/null; do :; done",
+            "while \$IPT -t nat -D OUTPUT -p tcp -j EXPRESSIVEBOX 2>/dev/null; do :; done",
+            "\$IPT -t nat -F EXPRESSIVEBOX 2>/dev/null || true",
+            "\$IPT -t nat -X EXPRESSIVEBOX 2>/dev/null || true",
+            "\$IPT -t nat -F EXPRESSIVEBOX_PROXY 2>/dev/null || true",
+            "\$IPT -t nat -X EXPRESSIVEBOX_PROXY 2>/dev/null || true",
+            "while \$IPT -t filter -D OUTPUT -j EXPRESSIVEBOX_FILTER 2>/dev/null; do :; done",
+            "\$IPT -t filter -F EXPRESSIVEBOX_FILTER 2>/dev/null || true",
+            "\$IPT -t filter -X EXPRESSIVEBOX_FILTER 2>/dev/null || true",
+            "if command -v ip6tables >/dev/null 2>&1; then while \$IP6T -t filter -D OUTPUT -j EXPRESSIVEBOX_V6 2>/dev/null; do :; done; \$IP6T -t filter -F EXPRESSIVEBOX_V6 2>/dev/null || true; \$IP6T -t filter -X EXPRESSIVEBOX_V6 2>/dev/null || true; fi"
+        )
+    }
+
+    private fun resolveSplitTunnelUids(): List<Int> {
+        if (!splitTunnelingEnabledVal || splitTunnelingAppsVal.isEmpty()) return emptyList()
+        val pm = applicationContext.packageManager
+        return splitTunnelingAppsVal.mapNotNull { pkg ->
+            try {
+                pm.getApplicationInfo(pkg, 0).uid
+            } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+                null
+            }
+        }.distinct()
+    }
+
+    private fun applyRootIptablesRules(redirectPort: Int, dnsPort: Int, bypassLan: Boolean): Boolean {
+        val myUid = android.os.Process.myUid()
+        val splitUids = resolveSplitTunnelUids()
+        val isProxyOnlyMode = splitTunnelingEnabledVal && splitTunnelingModeVal == "proxy"
+        val isBypassMode = splitTunnelingEnabledVal && splitTunnelingModeVal == "bypass"
+
+        val reservedCidrs = listOf("0.0.0.0/8", "169.254.0.0/16", "224.0.0.0/4", "240.0.0.0/4")
+        val lanCidrs = listOf("10.0.0.0/8", "100.64.0.0/10", "172.16.0.0/12", "192.168.0.0/16")
+
+        val commands = mutableListOf<String>()
+        commands.addAll(buildRootCleanupCommands())
+
+        commands.add("set -e")
+        commands.add("\$IPT -t nat -N EXPRESSIVEBOX")
+        commands.add("\$IPT -t nat -A EXPRESSIVEBOX -m owner --uid-owner $myUid -j RETURN")
+        commands.add("\$IPT -t nat -A EXPRESSIVEBOX -d 127.0.0.0/8 -j RETURN")
+
+        if (isProxyOnlyMode) {
+            commands.add("\$IPT -t nat -N EXPRESSIVEBOX_PROXY")
+            commands.add("\$IPT -t nat -A EXPRESSIVEBOX_PROXY -p udp --dport 53 -j REDIRECT --to-ports $dnsPort")
+            commands.add("\$IPT -t nat -A EXPRESSIVEBOX_PROXY -p tcp --dport 53 -j REDIRECT --to-ports $redirectPort")
+            for (cidr in reservedCidrs) {
+                commands.add("\$IPT -t nat -A EXPRESSIVEBOX_PROXY -d $cidr -j RETURN")
+            }
+            if (bypassLan) {
+                for (cidr in lanCidrs) {
+                    commands.add("\$IPT -t nat -A EXPRESSIVEBOX_PROXY -d $cidr -j RETURN")
+                }
+            }
+            commands.add("\$IPT -t nat -A EXPRESSIVEBOX_PROXY -p tcp -j REDIRECT --to-ports $redirectPort")
+            for (uid in splitUids) {
+                commands.add("\$IPT -t nat -A EXPRESSIVEBOX -m owner --uid-owner $uid -j EXPRESSIVEBOX_PROXY")
+            }
+        } else {
+            if (isBypassMode) {
+                for (uid in splitUids) {
+                    commands.add("\$IPT -t nat -A EXPRESSIVEBOX -m owner --uid-owner $uid -j RETURN")
+                }
+            }
+            // Intercept DNS before LAN bypass so router DNS (e.g., 192.168.1.1:53) is hijacked
+            commands.add("\$IPT -t nat -A EXPRESSIVEBOX -p udp --dport 53 -j REDIRECT --to-ports $dnsPort")
+            commands.add("\$IPT -t nat -A EXPRESSIVEBOX -p tcp --dport 53 -j REDIRECT --to-ports $redirectPort")
+            for (cidr in reservedCidrs) {
+                commands.add("\$IPT -t nat -A EXPRESSIVEBOX -d $cidr -j RETURN")
+            }
+            if (bypassLan) {
+                for (cidr in lanCidrs) {
+                    commands.add("\$IPT -t nat -A EXPRESSIVEBOX -d $cidr -j RETURN")
+                }
+            }
+            commands.add("\$IPT -t nat -A EXPRESSIVEBOX -p tcp -j REDIRECT --to-ports $redirectPort")
+        }
+
+        commands.add("\$IPT -t nat -A OUTPUT -j EXPRESSIVEBOX")
+
+        // Best-effort QUIC blocking & IPv6 leak prevention (do not fail core IPv4 NAT if kernel lacks REJECT/ip6tables)
+        commands.add("set +e")
+        commands.add("\$IPT -t filter -N EXPRESSIVEBOX_FILTER 2>/dev/null || true")
+        commands.add("\$IPT -t filter -A EXPRESSIVEBOX_FILTER -m owner --uid-owner $myUid -j RETURN")
+        commands.add("\$IPT -t filter -A EXPRESSIVEBOX_FILTER -d 127.0.0.0/8 -j RETURN")
+        if (bypassLan) {
+            for (cidr in lanCidrs) {
+                commands.add("\$IPT -t filter -A EXPRESSIVEBOX_FILTER -d $cidr -j RETURN")
+            }
+        }
+        if (isProxyOnlyMode) {
+            for (uid in splitUids) {
+                commands.add("\$IPT -t filter -A EXPRESSIVEBOX_FILTER -m owner --uid-owner $uid -p udp --dport 443 -j REJECT")
+            }
+        } else {
+            if (isBypassMode) {
+                for (uid in splitUids) {
+                    commands.add("\$IPT -t filter -A EXPRESSIVEBOX_FILTER -m owner --uid-owner $uid -j RETURN")
+                }
+            }
+            commands.add("\$IPT -t filter -A EXPRESSIVEBOX_FILTER -p udp --dport 443 -j REJECT")
+        }
+        commands.add("\$IPT -t filter -A OUTPUT -j EXPRESSIVEBOX_FILTER")
+
+        commands.add("if command -v ip6tables >/dev/null 2>&1; then")
+        commands.add("  \$IP6T -t filter -N EXPRESSIVEBOX_V6 2>/dev/null || true")
+        commands.add("  \$IP6T -t filter -A EXPRESSIVEBOX_V6 -m owner --uid-owner $myUid -j RETURN")
+        commands.add("  \$IP6T -t filter -A EXPRESSIVEBOX_V6 -d ::1/128 -j RETURN")
+        commands.add("  \$IP6T -t filter -A EXPRESSIVEBOX_V6 -d fe80::/10 -j RETURN")
+        commands.add("  \$IP6T -t filter -A EXPRESSIVEBOX_V6 -d fc00::/7 -j RETURN")
+        commands.add("  \$IP6T -t filter -A EXPRESSIVEBOX_V6 -d ff00::/8 -j RETURN")
+        if (isProxyOnlyMode) {
+            for (uid in splitUids) {
+                commands.add("  \$IP6T -t filter -A EXPRESSIVEBOX_V6 -m owner --uid-owner $uid -j REJECT")
+            }
+        } else {
+            if (isBypassMode) {
+                for (uid in splitUids) {
+                    commands.add("  \$IP6T -t filter -A EXPRESSIVEBOX_V6 -m owner --uid-owner $uid -j RETURN")
+                }
+            }
+            commands.add("  \$IP6T -t filter -A EXPRESSIVEBOX_V6 -j REJECT")
+        }
+        commands.add("  \$IP6T -t filter -A OUTPUT -j EXPRESSIVEBOX_V6")
+        commands.add("fi")
+        commands.add("true")
+
+        return runRootCommands(commands)
+    }
+
     private fun runRootCommands(commands: List<String>): Boolean {
         return try {
-            val process = Runtime.getRuntime().exec("su")
-            val os = process.outputStream.bufferedWriter()
-            for (cmd in commands) {
-                os.write(cmd + "\n")
+            val process = ProcessBuilder("su").redirectErrorStream(true).start()
+            val output = StringBuilder()
+            val readerThread = kotlin.concurrent.thread(start = true) {
+                try {
+                    process.inputStream.bufferedReader().use { reader ->
+                        var line: String?
+                        while (reader.readLine().also { line = it } != null) {
+                            synchronized(output) {
+                                if (output.length < 4000) {
+                                    output.appendLine(line)
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Exception) {}
             }
-            os.write("exit\n")
-            os.flush()
-            
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val finished = process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
+
+            process.outputStream.bufferedWriter().use { os ->
+                for (cmd in commands) {
+                    os.write(cmd + "\n")
+                }
+                os.write("exit\n")
+                os.flush()
+            }
+
+            val exitCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val finished = process.waitFor(8, java.util.concurrent.TimeUnit.SECONDS)
                 if (!finished) {
                     process.destroyForcibly()
-                    log("Root command execution timed out.")
+                    readerThread.join(500)
+                    val outStr = synchronized(output) { output.toString().trim() }
+                    log("Root command execution timed out.${if (outStr.isNotEmpty()) " Output: $outStr" else ""}")
                     return false
                 }
-                process.exitValue() == 0
+                process.exitValue()
             } else {
-                val result = process.waitFor()
-                result == 0
+                process.waitFor()
             }
+
+            readerThread.join(1000)
+            if (exitCode != 0) {
+                val outStr = synchronized(output) { output.toString().trim() }
+                log("Root command failed (exit=$exitCode): $outStr")
+            }
+            exitCode == 0
         } catch (e: java.io.IOException) {
             log("Root command failed (IOException): ${e.message}")
             false
