@@ -105,4 +105,95 @@ class AppUpdaterTest {
         assertEquals(hashB.lowercase(), AppUpdater.parseSha256Sums(content, "Chameleon-standard-x86_64-release.apk"))
         assertNull(AppUpdater.parseSha256Sums(content, "Chameleon-standard-missing.apk"))
     }
+
+    @Test
+    fun requireExpectedSha256_failsClosedWhenEntryMissing() {
+        val hashA = "a".repeat(64)
+        val content = "$hashA  Chameleon-standard-arm64-v8a-release.apk"
+
+        assertEquals(hashA, AppUpdater.requireExpectedSha256(content, "Chameleon-standard-arm64-v8a-release.apk"))
+
+        val missingAsset = "Chameleon-standard-missing.apk"
+        val error = try {
+            AppUpdater.requireExpectedSha256(content, missingAsset)
+            null
+        } catch (e: Exception) {
+            e
+        }
+        assertNotNull(error)
+        assertTrue(error!!.message!!.contains(missingAsset))
+        assertTrue(error.message!!.contains("SHA256SUMS.txt"))
+    }
+
+    @Test
+    fun validateDownloadedSize_detectsTruncationAndEmptyFiles() {
+        assertNull(AppUpdater.validateDownloadedSize(downloadedBytes = 1024L, expectedBytes = 1024L))
+        assertNull(AppUpdater.validateDownloadedSize(downloadedBytes = 512L, expectedBytes = -1L))
+        assertNull(AppUpdater.validateDownloadedSize(downloadedBytes = 512L, expectedBytes = 0L))
+
+        assertNotNull(AppUpdater.validateDownloadedSize(downloadedBytes = 0L, expectedBytes = 1024L))
+        assertNotNull(AppUpdater.validateDownloadedSize(downloadedBytes = 0L, expectedBytes = -1L))
+
+        val truncatedError = AppUpdater.validateDownloadedSize(downloadedBytes = 512L, expectedBytes = 1024L)
+        assertNotNull(truncatedError)
+        assertTrue(truncatedError!!.contains("512"))
+        assertTrue(truncatedError.contains("1024"))
+    }
+
+    @Test
+    fun httpsRedirectValidation_blocksHttpDowngrades() {
+        assertEquals(
+            "https",
+            AppUpdater.validateHttpsUrl("https://api.github.com/repos/Rabkaps/Chameleon/releases/latest").protocol
+        )
+
+        val nonHttpsUrlError = try {
+            AppUpdater.validateHttpsUrl("http://example.com/update.apk")
+            null
+        } catch (e: Exception) {
+            e
+        }
+        assertNotNull(nonHttpsUrlError)
+
+        assertEquals(
+            "https://objects.githubusercontent.com/file.apk",
+            AppUpdater.resolveHttpsRedirect(
+                "https://github.com/Rabkaps/Chameleon/releases/download/v1.11.0/app.apk",
+                "https://objects.githubusercontent.com/file.apk",
+                302
+            )
+        )
+        assertEquals(
+            "https://github.com/Rabkaps/Chameleon/releases/download/v1.11.0/other.apk",
+            AppUpdater.resolveHttpsRedirect(
+                "https://github.com/Rabkaps/Chameleon/releases/download/v1.11.0/app.apk",
+                "other.apk",
+                302
+            )
+        )
+
+        val downgradeError = try {
+            AppUpdater.resolveHttpsRedirect(
+                "https://github.com/Rabkaps/Chameleon/releases/download/v1.11.0/app.apk",
+                "http://example.com/downgrade.apk",
+                302
+            )
+            null
+        } catch (e: Exception) {
+            e
+        }
+        assertNotNull(downgradeError)
+
+        val missingLocationError = try {
+            AppUpdater.resolveHttpsRedirect(
+                "https://github.com/Rabkaps/Chameleon/releases/download/v1.11.0/app.apk",
+                "   ",
+                302
+            )
+            null
+        } catch (e: Exception) {
+            e
+        }
+        assertNotNull(missingLocationError)
+    }
 }

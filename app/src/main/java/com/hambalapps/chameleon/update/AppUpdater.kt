@@ -304,21 +304,31 @@ object AppUpdater {
             }
             onProgress(downloaded, totalBytes)
 
+            val expectedBytes = asset.sizeBytes.takeIf { it > 0L } ?: conn.contentLengthLong
+            val sizeError = validateDownloadedSize(downloaded, expectedBytes)
+            if (sizeError != null) {
+                tmpFile.delete()
+                return@withContext Result.failure(Exception(sizeError))
+            }
+
             val checksumUrl = info.checksumUrl
-            if (!checksumUrl.isNullOrBlank()) {
-                currentCoroutineContext().ensureActive()
-                onVerifying()
-                val checksumText = fetchText(checksumUrl)
-                val expectedHash = parseSha256Sums(checksumText, asset.name)
-                if (expectedHash != null) {
-                    val actualHash = computeSha256(tmpFile)
-                    if (!actualHash.equals(expectedHash, ignoreCase = true)) {
-                        tmpFile.delete()
-                        return@withContext Result.failure(
-                            Exception("Checksum verification failed. The downloaded file may be corrupted.")
-                        )
-                    }
-                }
+            if (checksumUrl.isNullOrBlank()) {
+                tmpFile.delete()
+                return@withContext Result.failure(
+                    Exception("This release has no $CHECKSUM_FILE_NAME, so the update can't be verified.")
+                )
+            }
+
+            currentCoroutineContext().ensureActive()
+            onVerifying()
+            val checksumText = fetchText(checksumUrl)
+            val expectedHash = requireExpectedSha256(checksumText, asset.name)
+            val actualHash = computeSha256(tmpFile)
+            if (!actualHash.equals(expectedHash, ignoreCase = true)) {
+                tmpFile.delete()
+                return@withContext Result.failure(
+                    Exception("Checksum verification failed. The downloaded file may be corrupted.")
+                )
             }
 
             if (finalFile.exists()) finalFile.delete()
@@ -338,6 +348,40 @@ object AppUpdater {
         }
     }
 
+    internal fun validateHttpsUrl(urlString: String): URL {
+        val url = URL(urlString)
+        if (!url.protocol.equals("https", ignoreCase = true)) {
+            throw Exception("Refusing insecure non-HTTPS URL.")
+        }
+        return url
+    }
+
+    internal fun resolveHttpsRedirect(currentUrl: String, location: String?, statusCode: Int): String {
+        if (location.isNullOrBlank()) {
+            throw Exception("Redirect response missing Location header (HTTP $statusCode)")
+        }
+        val resolved = URL(URL(currentUrl), location)
+        if (!resolved.protocol.equals("https", ignoreCase = true)) {
+            throw Exception("Refusing insecure redirect to non-HTTPS URL.")
+        }
+        return resolved.toString()
+    }
+
+    internal fun validateDownloadedSize(downloadedBytes: Long, expectedBytes: Long): String? {
+        if (downloadedBytes <= 0L) {
+            return "Downloaded file is empty."
+        }
+        if (expectedBytes > 0L && downloadedBytes != expectedBytes) {
+            return "Download incomplete ($downloadedBytes of $expectedBytes bytes)."
+        }
+        return null
+    }
+
+    internal fun requireExpectedSha256(checksumText: String, assetName: String): String {
+        return parseSha256Sums(checksumText, assetName)
+            ?: throw Exception("No checksum entry for $assetName in $CHECKSUM_FILE_NAME.")
+    }
+
     private fun openFollowingRedirects(
         urlString: String,
         accept: String,
@@ -345,7 +389,8 @@ object AppUpdater {
     ): HttpURLConnection {
         var currentUrl = urlString
         repeat(MAX_REDIRECTS) {
-            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+            val parsedUrl = validateHttpsUrl(currentUrl)
+            val conn = (parsedUrl.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", "Chameleon-App")
@@ -362,10 +407,7 @@ object AppUpdater {
             ) {
                 val location = conn.getHeaderField("Location")
                 conn.disconnect()
-                if (location.isNullOrBlank()) {
-                    throw Exception("Redirect response missing Location header (HTTP $code)")
-                }
-                currentUrl = URL(URL(currentUrl), location).toString()
+                currentUrl = resolveHttpsRedirect(currentUrl, location, code)
             } else {
                 return conn
             }
