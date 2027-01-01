@@ -429,6 +429,10 @@ fun MainScreen(
     val lastSubsUpdateTime = settings.lastSubsUpdateTime
     val autoConnectSubs = settings.autoConnectSubs
     val rootMode = settings.rootMode
+    val globalProxyMode = settings.globalProxyMode
+    val autoPrivateDnsMitigation = settings.autoPrivateDnsMitigation
+    val privateDnsStrictOnly = settings.privateDnsStrictOnly
+    val sheveryStatus by com.hambalapps.chameleon.vpn.privilege.SheveryBridge.status.collectAsStateWithLifecycle()
     val showLogsTab = settings.showLogsTab
     val vpnMode = settings.vpnMode
     val warpPrivateKey = settings.warpPrivateKey
@@ -725,6 +729,7 @@ fun MainScreen(
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { tabs.size })
     var isRegisteringWarp by remember { mutableStateOf(false) }
     var showWarpMasqueSheet by remember { mutableStateOf(false) }
+    var showDiagnosticsSheet by remember { mutableStateOf(false) }
     var isFetching by remember { mutableStateOf(false) }
     var fetchError by remember { mutableStateOf<String?>(null) }
     var subUrlInput by remember { mutableStateOf("") }
@@ -1501,7 +1506,7 @@ fun MainScreen(
                             Spacer(modifier = Modifier.height(16.dp))
 
                             val onNavigateToCdnFrontingLambda = remember(onItemClick) { { onItemClick(CdnFronting) } }
-                            val onConnectToggleLambda = remember(vpnState, activeProfile, rootMode, context, vpnPermissionLauncher) {
+                            val onConnectToggleLambda = remember(vpnState, activeProfile, rootMode, globalProxyMode, context, vpnPermissionLauncher) {
                                 {
                                     if (vpnState == "CONNECTED") {
                                         stopVpnService(context)
@@ -1512,7 +1517,7 @@ fun MainScreen(
                                                 context.getString(R.string.notif_no_node),
                                                 android.widget.Toast.LENGTH_SHORT
                                             ).show()
-                                        } else if (rootMode) {
+                                        } else if (rootMode || globalProxyMode) {
                                             startVpnService(context)
                                         } else {
                                             val intent = VpnService.prepare(context)
@@ -1530,6 +1535,52 @@ fun MainScreen(
                                     val idx = tabs.indexOfFirst { it.first == 1 }
                                     if (idx >= 0) {
                                         scope.launch { pagerState.animateScrollToPage(idx) }
+                                    }
+                                }
+                            }
+
+                            val staleProxy = vpnState == "DISCONNECTED" && com.hambalapps.chameleon.vpn.privilege.GlobalProxyController.hasStaleManagedState(context)
+                            val staleDns = vpnState == "DISCONNECTED" && com.hambalapps.chameleon.vpn.privilege.PrivateDnsController.hasStaleManagedState(context)
+                            if (staleProxy || staleDns) {
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
+                                        .padding(bottom = 12.dp)
+                                        .border(width = 1.dp, color = MaterialTheme.colorScheme.error.copy(alpha = 0.5f), shape = ExpressiveCardShape),
+                                    shape = ExpressiveCardShape,
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Recovery needed", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                            Text(
+                                                text = if (staleProxy) "System HTTP proxy was left active from a previous session."
+                                                else "Private DNS was not restored from a previous session.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        TextButton(onClick = {
+                                            scope.launch {
+                                                val st = com.hambalapps.chameleon.vpn.privilege.SheveryBridge.connectAndRefresh(context)
+                                                if (st is com.hambalapps.chameleon.vpn.privilege.SheveryStatus.Ready) {
+                                                    if (staleProxy) com.hambalapps.chameleon.vpn.privilege.GlobalProxyController.clearIfManaged(context, forceClear = true)
+                                                    if (staleDns) com.hambalapps.chameleon.vpn.privilege.PrivateDnsController.restoreIfManaged(context)
+                                                    android.widget.Toast.makeText(context, "System settings restored", android.widget.Toast.LENGTH_SHORT).show()
+                                                } else if (st is com.hambalapps.chameleon.vpn.privilege.SheveryStatus.PermissionRequired) {
+                                                    com.hambalapps.chameleon.vpn.privilege.SheveryBridge.requestPermission()
+                                                } else {
+                                                    android.widget.Toast.makeText(context, "Start Shevery first to restore settings", android.widget.Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        }) {
+                                            Text("Reset Now", fontWeight = FontWeight.Bold)
+                                        }
                                     }
                                 }
                             }
@@ -3846,6 +3897,7 @@ fun MainScreen(
                                 context = context,
                                 cardStyle = cardStyle,
                                 isDark = isDark,
+                                onOpenDiagnostics = { showDiagnosticsSheet = true },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f)
@@ -4091,6 +4143,7 @@ fun MainScreen(
                                                                     }
                                                                 }
                                                                 if (hasRoot) {
+                                                                    settingsManager.setGlobalProxyMode(false)
                                                                     settingsManager.setRootMode(true)
                                                                     if (vpnState == "CONNECTED") startVpnService(context)
                                                                 } else {
@@ -4773,7 +4826,7 @@ fun MainScreen(
                                     .fillMaxWidth()
                                     .background(brush = secondaryCardBrush, shape = ExpressiveCardShape)
                                     .border(width = 1.dp, brush = cardBorderBrush, shape = ExpressiveCardShape)
-                                    .clickable { onItemClick(SplitTunneling) }
+                                    .clickable(enabled = !globalProxyMode) { onItemClick(SplitTunneling) }
                                     .pressScaleEffect(),
                                 shape = ExpressiveCardShape,
                                 colors = CardDefaults.cardColors(containerColor = Color.Transparent)
@@ -4785,12 +4838,14 @@ fun MainScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Default.FilterAlt, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
+                                            Icon(Icons.Default.FilterAlt, contentDescription = null, tint = if (globalProxyMode) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.tertiary)
                                             Spacer(modifier = Modifier.width(12.dp))
                                             Column {
                                                 Text(stringResource(R.string.split_tunneling), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                                                 Text(
-                                                    text = if (splitTunnelingEnabled) {
+                                                    text = if (globalProxyMode) {
+                                                        "Unavailable in Global Proxy Mode (applies to all proxy-aware apps)"
+                                                    } else if (splitTunnelingEnabled) {
                                                         val modeText = if (splitTunnelingMode == "bypass") stringResource(R.string.bypass_apps) else stringResource(R.string.route_apps)
                                                         "$modeText: ${splitTunnelingApps.size}"
                                                     } else stringResource(R.string.split_tunneling_desc),
@@ -5234,6 +5289,9 @@ fun MainScreen(
                                                         settingsManager.setBlockQuic(false)
                                                         settingsManager.setEnableDebugLogging(false)
                                                         settingsManager.setRootMode(false)
+                                                        settingsManager.setGlobalProxyMode(false)
+                                                        settingsManager.setAutoPrivateDnsMitigation(false)
+                                                        settingsManager.setPrivateDnsStrictOnly(false)
                                                         settingsManager.setSecureDns("https://8.8.8.8/dns-query")
                                                         
                                                         if (vpnState == "CONNECTED") startVpnService(context)
@@ -5257,6 +5315,239 @@ fun MainScreen(
                                 }
                             }
                             
+                            Spacer(modifier = Modifier.height(20.dp))
+
+                            // Shevery (ADB Privileges)
+                            Text(
+                                text = "Shevery (ADB)",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 4.dp, bottom = 8.dp)
+                            )
+
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(brush = primaryCardBrush, shape = ExpressiveCardShape)
+                                    .border(width = 1.dp, brush = cardBorderBrush, shape = ExpressiveCardShape),
+                                shape = ExpressiveCardShape,
+                                colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+                            ) {
+                                VibrantCardContent(settings.cardStyle) {
+                                    Column(modifier = Modifier.padding(16.dp)) {
+                                        // Connection row (plain icon + title + subtitle, no pills)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    scope.launch {
+                                                        val st = com.hambalapps.chameleon.vpn.privilege.SheveryBridge.connectAndRefresh(context)
+                                                        when (st) {
+                                                            is com.hambalapps.chameleon.vpn.privilege.SheveryStatus.PermissionRequired ->
+                                                                com.hambalapps.chameleon.vpn.privilege.SheveryBridge.requestPermission()
+                                                            is com.hambalapps.chameleon.vpn.privilege.SheveryStatus.Ready ->
+                                                                android.widget.Toast.makeText(context, "Shevery connected", android.widget.Toast.LENGTH_SHORT).show()
+                                                            is com.hambalapps.chameleon.vpn.privilege.SheveryStatus.NotInstalled ->
+                                                                android.widget.Toast.makeText(context, "Shevery app is not installed", android.widget.Toast.LENGTH_SHORT).show()
+                                                            is com.hambalapps.chameleon.vpn.privilege.SheveryStatus.MissingShellCapability ->
+                                                                android.widget.Toast.makeText(context, "Grant shell execution capability in Shevery", android.widget.Toast.LENGTH_SHORT).show()
+                                                            is com.hambalapps.chameleon.vpn.privilege.SheveryStatus.Disconnected ->
+                                                                android.widget.Toast.makeText(context, "Start Shevery first, then tap again", android.widget.Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    }
+                                                },
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(Icons.Default.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                                Column {
+                                                    Text("Shevery Service", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                                    val stSubtitle = when (val st = sheveryStatus) {
+                                                        is com.hambalapps.chameleon.vpn.privilege.SheveryStatus.Ready ->
+                                                            if (st.uid == 0) "Connected (Root UID 0)" else "Connected (ADB UID ${st.uid})"
+                                                        com.hambalapps.chameleon.vpn.privilege.SheveryStatus.PermissionRequired ->
+                                                            "Permission required — tap to grant"
+                                                        com.hambalapps.chameleon.vpn.privilege.SheveryStatus.MissingShellCapability ->
+                                                            "Missing shell execution capability"
+                                                        com.hambalapps.chameleon.vpn.privilege.SheveryStatus.Disconnected ->
+                                                            "Not running — tap to reconnect"
+                                                        com.hambalapps.chameleon.vpn.privilege.SheveryStatus.NotInstalled ->
+                                                            "Not installed"
+                                                    }
+                                                    Text(stSubtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            }
+                                            Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+
+                                        Spacer(modifier = Modifier.height(16.dp))
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                        Spacer(modifier = Modifier.height(16.dp))
+
+                                        // Auto Private DNS Mitigation
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(Icons.Default.Dns, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                                Column {
+                                                    Text("Auto Private DNS mitigation", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                                    Text("Temporarily disables Private DNS while connected and restores it on disconnect", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            }
+                                            Switch(
+                                                checked = autoPrivateDnsMitigation,
+                                                onCheckedChange = { checked ->
+                                                    scope.launch {
+                                                        settingsManager.setAutoPrivateDnsMitigation(checked)
+                                                    }
+                                                }
+                                            )
+                                        }
+
+                                        AnimatedVisibility(visible = autoPrivateDnsMitigation) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(top = 12.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                                    Spacer(modifier = Modifier.width(36.dp))
+                                                    Column {
+                                                        Text("Strict mode only", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                                        Text("Only disable when set to a custom hostname", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    }
+                                                }
+                                                Switch(
+                                                    checked = privateDnsStrictOnly,
+                                                    onCheckedChange = { checked ->
+                                                        scope.launch { settingsManager.setPrivateDnsStrictOnly(checked) }
+                                                    }
+                                                )
+                                            }
+                                        }
+
+                                        Spacer(modifier = Modifier.height(16.dp))
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                        Spacer(modifier = Modifier.height(16.dp))
+
+                                        // Global HTTP Proxy Mode (Non-VPN)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(Icons.Default.Http, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                                Column {
+                                                    Text("Global HTTP Proxy Mode", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                                    Text(
+                                                        "Routes proxy-aware apps via 127.0.0.1:${settings.shareVpnPort} without occupying Android's VPN slot",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            Switch(
+                                                checked = globalProxyMode,
+                                                onCheckedChange = { checked ->
+                                                    scope.launch {
+                                                        if (checked) {
+                                                            val st = com.hambalapps.chameleon.vpn.privilege.SheveryBridge.connectAndRefresh(context)
+                                                            if (st is com.hambalapps.chameleon.vpn.privilege.SheveryStatus.Ready) {
+                                                                settingsManager.setRootMode(false)
+                                                                settingsManager.setGlobalProxyMode(true)
+                                                                if (vpnState == "CONNECTED") startVpnService(context)
+                                                            } else if (st is com.hambalapps.chameleon.vpn.privilege.SheveryStatus.PermissionRequired) {
+                                                                com.hambalapps.chameleon.vpn.privilege.SheveryBridge.requestPermission()
+                                                            } else {
+                                                                android.widget.Toast.makeText(context, "Shevery ADB service is not ready", android.widget.Toast.LENGTH_SHORT).show()
+                                                            }
+                                                        } else {
+                                                            settingsManager.setGlobalProxyMode(false)
+                                                            if (vpnState == "CONNECTED") startVpnService(context)
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        }
+
+                                        Spacer(modifier = Modifier.height(16.dp))
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                        Spacer(modifier = Modifier.height(16.dp))
+
+                                        // Deep Network Diagnostics
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { showDiagnosticsSheet = true },
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(Icons.Default.Troubleshoot, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                                Column {
+                                                    Text("Deep Network Diagnostics", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                                    Text("Inspect routes, MTU, DNS, local ports, and server blocks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            }
+                                            Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+
+                                        Spacer(modifier = Modifier.height(12.dp))
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                        Spacer(modifier = Modifier.height(8.dp))
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            TextButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        val ok = com.hambalapps.chameleon.vpn.privilege.GlobalProxyController.clearIfManaged(context, forceClear = true)
+                                                        android.widget.Toast.makeText(
+                                                            context,
+                                                            if (ok) "System proxy reset" else "Could not reset proxy — check Shevery",
+                                                            android.widget.Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                }
+                                            ) {
+                                                Text("Reset System Proxy", fontWeight = FontWeight.Bold)
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        val ok = com.hambalapps.chameleon.vpn.privilege.PrivateDnsController.restoreIfManaged(context)
+                                                        android.widget.Toast.makeText(
+                                                            context,
+                                                            if (ok) "Private DNS restored" else "Could not restore Private DNS — check Shevery",
+                                                            android.widget.Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                }
+                                            ) {
+                                                Text("Restore Private DNS", fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             Spacer(modifier = Modifier.height(20.dp))
                             
                             // Category 3 Header: Preferences & Style
@@ -5918,6 +6209,13 @@ fun MainScreen(
             vpnState = vpnState,
             onDismiss = { showWarpMasqueSheet = false },
             onReloadVpn = { startVpnService(context) }
+        )
+    }
+
+    if (showDiagnosticsSheet) {
+        NetworkDiagnosticsSheet(
+            settingsManager = settingsManager,
+            onDismiss = { showDiagnosticsSheet = false }
         )
     }
 

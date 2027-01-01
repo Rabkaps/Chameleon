@@ -48,3 +48,7 @@
 -keep class com.google.android.gms.internal.mlkit_** { *; }
 -keep class com.google.android.odml.** { *; }
 -keep class com.google.android.gms.common.internal.safeparcel.** { *; }
+
+# 9. Shevery-API (Binder / Provider / Parcel)
+-keep class com.hamondev.shevery.** { *; }
+-keep interface com.hamondev.shevery.** { *; }

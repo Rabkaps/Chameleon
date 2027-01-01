@@ -81,12 +81,13 @@ class VpnQuickSettingsTileService : TileService() {
             // Check VPN permission first (skip when Root Mode is enabled)
             if (VpnService.prepare(this) != null) {
                 serviceScope.launch {
-                    val isRootMode = try {
-                        SettingsManager(applicationContext).rootMode.first()
+                    val skipVpnConsent = try {
+                        val sm = SettingsManager(applicationContext)
+                        sm.rootMode.first() || sm.globalProxyMode.first()
                     } catch (_: Exception) {
                         false
                     }
-                    if (isRootMode) {
+                    if (skipVpnConsent) {
                         startVpnService()
                     } else {
                         // Open App to grant permission

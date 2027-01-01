@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Troubleshoot
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -77,7 +78,8 @@ fun LogsConsole(
     context: Context,
     cardStyle: String,
     isDark: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenDiagnostics: (() -> Unit)? = null
 ) {
     val rawVpnLogs by VpnServiceWrapper.vpnLogs.collectAsStateWithLifecycle()
     val vpnLogs = if (isActive) rawVpnLogs else ""
@@ -186,6 +188,19 @@ fun LogsConsole(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (onOpenDiagnostics != null) {
+                        IconButton(
+                            onClick = onOpenDiagnostics,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Troubleshoot,
+                                contentDescription = "Network Diagnostics",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = {
                             isSearchVisible = !isSearchVisible

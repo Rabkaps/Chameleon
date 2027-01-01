@@ -15,8 +15,8 @@ android {
         applicationId = "com.hambalapps.chameleon"
         minSdk = 23
         targetSdk = 36
-        versionCode = 202
-        versionName = "1.10.2"
+        versionCode = 203
+        versionName = "1.11.0"
     }
 
     testOptions {
@@ -165,6 +165,10 @@ dependencies {
 
   // ZXing for QR Code Generation
   implementation("com.google.zxing:core:3.5.3")
+
+  // Shevery-API (optional ADB / privileged helper)
+  implementation("com.hamondev.shevery.api:api:14.7.0")
+  implementation("com.hamondev.shevery.api:provider:14.7.0")
 }
 
 tasks.configureEach {

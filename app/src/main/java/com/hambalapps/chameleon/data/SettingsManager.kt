@@ -79,6 +79,9 @@ class SettingsManager(private val context: Context) {
         val GLOBAL_CAMOUFLAGE_PINNED_IP = stringPreferencesKey("global_camouflage_pinned_ip")
         val GLOBAL_CAMOUFLAGE_CLEAN_POOL = stringPreferencesKey("global_camouflage_clean_pool")
         val ROOT_MODE = booleanPreferencesKey("root_mode")
+        val GLOBAL_PROXY_MODE = booleanPreferencesKey("global_proxy_mode")
+        val AUTO_PRIVATE_DNS_MITIGATION = booleanPreferencesKey("auto_private_dns_mitigation")
+        val PRIVATE_DNS_STRICT_ONLY = booleanPreferencesKey("private_dns_strict_only")
         val FAVORITE_SERVERS = stringSetPreferencesKey("favorite_servers")
         val APP_LANGUAGE = stringPreferencesKey("app_language")
         val DASHBOARD_CARDS = stringPreferencesKey("dashboard_cards")
@@ -151,6 +154,9 @@ class SettingsManager(private val context: Context) {
             proxyChains = "",
             camouflageSettings = "",
             rootMode = false,
+            globalProxyMode = false,
+            autoPrivateDnsMitigation = false,
+            privateDnsStrictOnly = false,
             globalCamouflageEnabled = false,
             globalCamouflagePreset = "cloudflare",
             globalCamouflageSni = "speedtest.net",
@@ -247,6 +253,9 @@ class SettingsManager(private val context: Context) {
             globalCamouflageTimeout = prefs[GLOBAL_CAMOUFLAGE_TIMEOUT] ?: "600",
             globalCamouflagePinnedIp = prefs[GLOBAL_CAMOUFLAGE_PINNED_IP] ?: "",
             rootMode = prefs[ROOT_MODE] ?: false,
+            globalProxyMode = prefs[GLOBAL_PROXY_MODE] ?: false,
+            autoPrivateDnsMitigation = prefs[AUTO_PRIVATE_DNS_MITIGATION] ?: false,
+            privateDnsStrictOnly = prefs[PRIVATE_DNS_STRICT_ONLY] ?: false,
             favoriteServers = prefs[FAVORITE_SERVERS] ?: emptySet(),
             ipVersion = prefs[IP_VERSION] ?: "ipv4_only",
             blockQuic = prefs[BLOCK_QUIC] ?: false,
@@ -302,6 +311,9 @@ class SettingsManager(private val context: Context) {
     val proxyChains: Flow<String> = context.dataStore.data.map { it[PROXY_CHAINS] ?: "" }.distinctUntilChanged()
     val camouflageSettings: Flow<String> = context.dataStore.data.map { it[CAMOUFLAGE_SETTINGS] ?: "" }.distinctUntilChanged()
     val rootMode: Flow<Boolean> = context.dataStore.data.map { it[ROOT_MODE] ?: false }.distinctUntilChanged()
+    val globalProxyMode: Flow<Boolean> = context.dataStore.data.map { it[GLOBAL_PROXY_MODE] ?: false }.distinctUntilChanged()
+    val autoPrivateDnsMitigation: Flow<Boolean> = context.dataStore.data.map { it[AUTO_PRIVATE_DNS_MITIGATION] ?: false }.distinctUntilChanged()
+    val privateDnsStrictOnly: Flow<Boolean> = context.dataStore.data.map { it[PRIVATE_DNS_STRICT_ONLY] ?: false }.distinctUntilChanged()
     val favoriteServers: Flow<Set<String>> = context.dataStore.data.map { it[FAVORITE_SERVERS] ?: emptySet() }.distinctUntilChanged()
 
     suspend fun setProxyChains(value: String) { context.dataStore.edit { it[PROXY_CHAINS] = value } }
@@ -317,6 +329,9 @@ class SettingsManager(private val context: Context) {
     }
     suspend fun setCamouflageSettings(value: String) { context.dataStore.edit { it[CAMOUFLAGE_SETTINGS] = value } }
     suspend fun setRootMode(value: Boolean) { context.dataStore.edit { it[ROOT_MODE] = value } }
+    suspend fun setGlobalProxyMode(value: Boolean) { context.dataStore.edit { it[GLOBAL_PROXY_MODE] = value } }
+    suspend fun setAutoPrivateDnsMitigation(value: Boolean) { context.dataStore.edit { it[AUTO_PRIVATE_DNS_MITIGATION] = value } }
+    suspend fun setPrivateDnsStrictOnly(value: Boolean) { context.dataStore.edit { it[PRIVATE_DNS_STRICT_ONLY] = value } }
 
     suspend fun setAdvancedMode(value: Boolean) { context.dataStore.edit { it[IS_ADVANCED_MODE] = value } }
     suspend fun setEnableDebugLogging(value: Boolean) { context.dataStore.edit { it[ENABLE_DEBUG_LOGGING] = value } }
@@ -546,6 +561,9 @@ data class UserSettings(
     val globalCamouflageTimeout: String,
     val globalCamouflagePinnedIp: String,
     val rootMode: Boolean,
+    val globalProxyMode: Boolean = false,
+    val autoPrivateDnsMitigation: Boolean = false,
+    val privateDnsStrictOnly: Boolean = false,
     val favoriteServers: Set<String>,
     val ipVersion: String = "ipv4_only",
     val blockQuic: Boolean = false,

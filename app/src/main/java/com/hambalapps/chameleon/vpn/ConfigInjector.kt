@@ -54,6 +54,7 @@ data class InjectorSettings(
     val globalCamouflageTimeout: String = "600",
     val globalCamouflagePinnedIp: String = "",
     val rootMode: Boolean = false,
+    val globalProxyMode: Boolean = false,
     val enableDebugLogging: Boolean = false,
     val vpnMtu: Int = 1500,
     val ipVersion: String = "ipv4_only",
@@ -424,6 +425,11 @@ object ConfigInjector {
             }
         }
 
+        if (settings.globalProxyMode) {
+            config.put("inbounds", newInbounds)
+            return
+        }
+
         if (settings.rootMode) {
             val redirectInbound = JSONObject().apply {
                 put("type", "redirect")
@@ -477,12 +483,13 @@ object ConfigInjector {
             }
         }
         
-        if (settings.shareVpnLan) {
-            val portVal = settings.shareVpnPort.toIntOrNull() ?: 10808
+        if (settings.shareVpnLan || settings.globalProxyMode) {
+            val portVal = settings.shareVpnPort.toIntOrNull()?.takeIf { it in 1024..65535 } ?: 10808
+            val listenAddr = if (settings.shareVpnLan) "0.0.0.0" else "127.0.0.1"
             val mixedInbound = JSONObject().apply {
                 put("type", "mixed")
                 put("tag", "mixed-in")
-                put("listen", "0.0.0.0")
+                put("listen", listenAddr)
                 put("listen_port", portVal)
             }
             newInbounds.put(mixedInbound)
@@ -1199,7 +1206,7 @@ object ConfigInjector {
 
         route.put("rules", newRules)
         route.put("auto_detect_interface", true)
-        route.put("override_android_vpn", !settings.rootMode)
+        route.put("override_android_vpn", !settings.rootMode && !settings.globalProxyMode)
         if (settings.ipVersion.isNotEmpty()) {
             route.put("default_domain_resolver", JSONObject().apply {
                 put("server", "dns-bootstrap")
@@ -3406,7 +3413,7 @@ object ConfigInjector {
         if (!dohWorking) return null
         try {
             val url = java.net.URL("https://dns.google/dns-query?name=$domain&type=A")
-            val conn = url.openConnection() as java.net.HttpURLConnection
+            val conn = url.openConnection(java.net.Proxy.NO_PROXY) as java.net.HttpURLConnection
             conn.connectTimeout = timeoutMs
             conn.readTimeout = timeoutMs
             conn.requestMethod = "GET"

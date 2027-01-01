@@ -148,6 +148,10 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
     private var showLiveNotificationVal = false
     private var activeProfileVal = ""
     private var rootModeVal = false
+    private var globalProxyModeVal = false
+    private var activeProxyPortVal = 10808
+    private var autoPrivateDnsVal = false
+    private var privateDnsStrictOnlyVal = false
     private var wakeLock: android.os.PowerManager.WakeLock? = null
 
     @Volatile
@@ -395,7 +399,10 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
         }
         
         val contentText = when (state) {
-            "CONNECTED" -> getString(R.string.notif_connected, nodeName)
+            "CONNECTED" -> {
+                val base = getString(R.string.notif_connected, nodeName)
+                if (globalProxyModeVal) "$base • HTTP Proxy :$activeProxyPortVal" else base
+            }
             "CONNECTING" -> getString(R.string.notif_connecting, nodeName)
             "DISCONNECTING" -> getString(R.string.notif_disconnecting)
             else -> getString(R.string.notif_disconnected)
@@ -752,12 +759,42 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
                 val ipVersionVal = settingsManager.ipVersion.first()
                 val blockQuicVal = settingsManager.blockQuic.first()
                 rootModeVal = settingsManager.rootMode.first()
+                globalProxyModeVal = settingsManager.globalProxyMode.first()
+                autoPrivateDnsVal = settingsManager.autoPrivateDnsMitigation.first()
+                privateDnsStrictOnlyVal = settingsManager.privateDnsStrictOnly.first()
+                activeProxyPortVal = shareVpnPortVal.toIntOrNull()?.takeIf { it in 1024..65535 } ?: 10808
+
+                if (globalProxyModeVal) {
+                    val sheveryStatus = com.hambalapps.chameleon.vpn.privilege.SheveryBridge.connectAndRefresh(applicationContext)
+                    if (sheveryStatus !is com.hambalapps.chameleon.vpn.privilege.SheveryStatus.Ready) {
+                        throw IllegalStateException("Shevery ADB service is not ready or permission not granted ($sheveryStatus)")
+                    }
+                    // Ensure mutual exclusivity with Root Mode
+                    rootModeVal = false
+                }
 
                 if (!rootModeVal) {
                     if (hasAppliedRootRules()) {
                         log("Standard Mode active. Clearing previous transparent proxy rules...")
                         runRootCommands(buildRootCleanupCommands())
                         setAppliedRootRules(false)
+                    }
+                }
+
+                if (autoPrivateDnsVal) {
+                    val pdnsStatus = com.hambalapps.chameleon.vpn.privilege.SheveryBridge.connectAndRefresh(applicationContext)
+                    if (pdnsStatus is com.hambalapps.chameleon.vpn.privilege.SheveryStatus.Ready) {
+                        val pdnsOk = com.hambalapps.chameleon.vpn.privilege.PrivateDnsController.applyIfNeeded(
+                            applicationContext,
+                            privateDnsStrictOnlyVal
+                        )
+                        if (pdnsOk) {
+                            log("Private DNS conflict mitigation checked/applied.")
+                        } else {
+                            log("Warning: Failed to apply Private DNS mitigation.")
+                        }
+                    } else {
+                        log("Warning: Auto Private DNS mitigation enabled, but Shevery is not ready ($pdnsStatus).")
                     }
                 }
 
@@ -802,6 +839,7 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
                     globalCamouflageTimeout = globalCamouflageTimeoutVal,
                     globalCamouflagePinnedIp = globalCamouflagePinnedIpVal,
                     rootMode = rootModeVal,
+                    globalProxyMode = globalProxyModeVal,
                     ipVersion = ipVersionVal,
                     blockQuic = blockQuicVal
                 )
@@ -876,7 +914,7 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
                 closeTunFd()
                 commandServer?.startOrReloadService(configJson, overrideOptions)
 
-                if (!rootModeVal) {
+                if (!rootModeVal && !globalProxyModeVal) {
                     // Wait up to 10 seconds for sing-box core to initialize the TUN interface
                     var waitCount = 0
                     while (tunFd == null && waitCount < 100) {
@@ -887,6 +925,19 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
                     if (tunFd == null) {
                         throw IllegalStateException("sing-box core failed to initialize TUN interface (timeout)")
                     }
+                }
+
+                if (globalProxyModeVal) {
+                    log("Global HTTP Proxy Mode enabled. Waiting for mixed-in on 127.0.0.1:$activeProxyPortVal...")
+                    val portReady = com.hambalapps.chameleon.vpn.privilege.GlobalProxyController.waitForProxyPortReady(activeProxyPortVal)
+                    if (!portReady) {
+                        throw IllegalStateException("sing-box mixed-in failed to listen on 127.0.0.1:$activeProxyPortVal")
+                    }
+                    val applied = com.hambalapps.chameleon.vpn.privilege.GlobalProxyController.apply(applicationContext, activeProxyPortVal)
+                    if (!applied) {
+                        throw IllegalStateException("Failed to set global HTTP proxy via Shevery")
+                    }
+                    log("Global HTTP proxy set to 127.0.0.1:$activeProxyPortVal")
                 }
 
                 if (rootModeVal) {
@@ -952,6 +1003,23 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
                     setAppliedRootRules(false)
                 }
 
+                val nextGlobalProxy = try {
+                    SettingsManager(applicationContext).globalProxyMode.first()
+                } catch (_: Exception) {
+                    globalProxyModeVal
+                }
+                val nextPort = try {
+                    SettingsManager(applicationContext).settings.first().shareVpnPort.toIntOrNull()?.takeIf { it in 1024..65535 } ?: 10808
+                } catch (_: Exception) {
+                    activeProxyPortVal
+                }
+                if ((!nextGlobalProxy || nextPort != activeProxyPortVal) &&
+                    com.hambalapps.chameleon.vpn.privilege.GlobalProxyController.hasStaleManagedState(applicationContext)
+                ) {
+                    log("Clearing managed global HTTP proxy before reconnect...")
+                    com.hambalapps.chameleon.vpn.privilege.GlobalProxyController.clearIfManaged(applicationContext)
+                }
+
                 stopLogReader()
                 lastSentPhysicalName = null
                 lastSentPhysicalIndex = -1
@@ -979,6 +1047,26 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
                 _vpnState.value = "DISCONNECTING"
                 
                 withContext(NonCancellable) {
+                    if (globalProxyModeVal || com.hambalapps.chameleon.vpn.privilege.GlobalProxyController.hasStaleManagedState(applicationContext)) {
+                        log("Clearing global HTTP proxy before stopping core...")
+                        val cleared = com.hambalapps.chameleon.vpn.privilege.GlobalProxyController.clearIfManaged(applicationContext)
+                        if (cleared) {
+                            log("Global HTTP proxy cleared.")
+                        } else {
+                            log("Warning: Failed to clear global HTTP proxy.")
+                        }
+                    }
+
+                    if (com.hambalapps.chameleon.vpn.privilege.PrivateDnsController.hasStaleManagedState(applicationContext)) {
+                        log("Restoring Private DNS setting...")
+                        val restored = com.hambalapps.chameleon.vpn.privilege.PrivateDnsController.restoreIfManaged(applicationContext)
+                        if (restored) {
+                            log("Private DNS restored.")
+                        } else {
+                            log("Warning: Failed to restore Private DNS.")
+                        }
+                    }
+
                     log("Stopping core service...")
                     val closeJob = kotlin.concurrent.thread(start = true) {
                         try {
@@ -1037,6 +1125,12 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
     override fun onDestroy() {
         CensorshipDiagnostics.setSocketProtector(null)
         updateWakeLock("DISCONNECTED")
+        if (globalProxyModeVal || com.hambalapps.chameleon.vpn.privilege.GlobalProxyController.hasStaleManagedState(applicationContext)) {
+            com.hambalapps.chameleon.vpn.privilege.GlobalProxyController.clearIfManagedBlocking(applicationContext)
+        }
+        if (com.hambalapps.chameleon.vpn.privilege.PrivateDnsController.hasStaleManagedState(applicationContext)) {
+            com.hambalapps.chameleon.vpn.privilege.PrivateDnsController.restoreIfManagedBlocking(applicationContext)
+        }
         if (rootModeVal || hasAppliedRootRules()) {
             runRootCommands(buildRootCleanupCommands())
             setAppliedRootRules(false)
@@ -1296,8 +1390,18 @@ class VpnServiceWrapper : VpnService(), PlatformInterface, CommandServerHandler 
         }
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (globalProxyModeVal || com.hambalapps.chameleon.vpn.privilege.GlobalProxyController.hasStaleManagedState(applicationContext)) {
+            com.hambalapps.chameleon.vpn.privilege.GlobalProxyController.clearIfManagedBlocking(applicationContext)
+        }
+        if (com.hambalapps.chameleon.vpn.privilege.PrivateDnsController.hasStaleManagedState(applicationContext)) {
+            com.hambalapps.chameleon.vpn.privilege.PrivateDnsController.restoreIfManagedBlocking(applicationContext)
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun autoDetectInterfaceControl(fd: Int) {
-        if (rootModeVal) return
+        if (rootModeVal || globalProxyModeVal) return
         val success = protect(fd)
         if (!success) {
             log("Failed to protect socket FD: $fd")

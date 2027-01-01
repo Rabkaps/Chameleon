@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
     DynamicColors.applyToActivityIfAvailable(this)
     super.onCreate(savedInstanceState)
     com.hambalapps.chameleon.vpn.CensorshipDiagnostics.init(applicationContext)
+    com.hambalapps.chameleon.vpn.privilege.SheveryBridge.init(applicationContext)
 
     val action = intent?.action
     if (action == "com.hambalapps.chameleon.ACTION_SHORTCUT_DISCONNECT") {
@@ -81,8 +82,9 @@ class MainActivity : ComponentActivity() {
       return
     }
     if (action == "com.hambalapps.chameleon.ACTION_SHORTCUT_CONNECT") {
-      val isRootMode = runBlocking { SettingsManager(applicationContext).rootMode.first() }
-      if (!isRootMode && android.net.VpnService.prepare(applicationContext) != null) {
+      val sm = SettingsManager(applicationContext)
+      val skipVpnConsent = runBlocking { sm.rootMode.first() || sm.globalProxyMode.first() }
+      if (!skipVpnConsent && android.net.VpnService.prepare(applicationContext) != null) {
         Toast.makeText(applicationContext, "Please open the app to grant VPN permission", Toast.LENGTH_LONG).show()
       } else {
         handleShortcutAction(action)
@@ -119,6 +121,23 @@ class MainActivity : ComponentActivity() {
           .putString("app_language", lang)
           .apply()
       } catch (_: Exception) {}
+      try {
+        if (VpnServiceWrapper.vpnState.value == "DISCONNECTED") {
+          val dirtyProxy = com.hambalapps.chameleon.vpn.privilege.GlobalProxyController.hasStaleManagedState(applicationContext)
+          val dirtyDns = com.hambalapps.chameleon.vpn.privilege.PrivateDnsController.hasStaleManagedState(applicationContext)
+          if (dirtyProxy || dirtyDns) {
+            val status = com.hambalapps.chameleon.vpn.privilege.SheveryBridge.connectAndRefresh(applicationContext)
+            if (status is com.hambalapps.chameleon.vpn.privilege.SheveryStatus.Ready) {
+              if (dirtyProxy) {
+                com.hambalapps.chameleon.vpn.privilege.GlobalProxyController.clearIfManaged(applicationContext)
+              }
+              if (dirtyDns) {
+                com.hambalapps.chameleon.vpn.privilege.PrivateDnsController.restoreIfManaged(applicationContext)
+              }
+            }
+          }
+        }
+      } catch (_: Exception) {}
     }
 
     // Request notification permission on Android 13+ (API 33+)
@@ -143,8 +162,9 @@ class MainActivity : ComponentActivity() {
       handleShortcutAction(action)
       finish()
     } else if (action == "com.hambalapps.chameleon.ACTION_SHORTCUT_CONNECT") {
-      val isRootMode = runBlocking { SettingsManager(applicationContext).rootMode.first() }
-      if (!isRootMode && android.net.VpnService.prepare(applicationContext) != null) {
+      val sm = SettingsManager(applicationContext)
+      val skipVpnConsent = runBlocking { sm.rootMode.first() || sm.globalProxyMode.first() }
+      if (!skipVpnConsent && android.net.VpnService.prepare(applicationContext) != null) {
         Toast.makeText(applicationContext, "Please open the app to grant VPN permission", Toast.LENGTH_LONG).show()
       } else {
         handleShortcutAction(action)
