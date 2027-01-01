@@ -34,6 +34,12 @@ app/warp_response.json
 
 # Agent customizations
 /.agents/
+/.gemini/
+/.cursor/
+skills-lock.json
+CLAUDE.md
+AGENTS.md
+GEMINI.md
 
 # Codebase knowledge graph outputs
 /graphify-out/
